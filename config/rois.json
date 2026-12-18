@@ -94,7 +94,8 @@
     "affordable_min_saturation": 50,
     "sample_inset": 0.15,
     "empty_max_std": 15,
-    "min_match_score": 0.6
+    "min_match_score": 0.5,
+    "min_match_margin": 0.15
   },
   "troops": {
     "digit_hsv": [

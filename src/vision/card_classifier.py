@@ -4,6 +4,7 @@ import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -30,8 +31,17 @@ class CardTemplate:
     pattern: np.ndarray
 
 
+class CardMatch(NamedTuple):
+    name: str | None
+    score: float
+    margin: float
+
+
 class CardClassifier:
     """Identifies card art by normalized correlation in grayscale, so colored and grayed-out cards both match.
+
+    Histogram equalization undoes the extra fading applied to cards on cooldown. Besides the best score, the
+    margin over the runner-up tells a confident match from an ambiguous one.
 
     Crops are resized to a canonical size (hand slots and the smaller "next" slot alike); the template is the
     inner part of the canonical crop and slides over the query to absorb small offsets such as a raised card.
@@ -68,7 +78,7 @@ class CardClassifier:
         dx, dy = int(width * cls.CROP_INSET), int(height * cls.CROP_INSET)
         inner = crop[dy : height - dy, dx : width - dx]
         gray = cv2.cvtColor(inner, cv2.COLOR_BGR2GRAY) if inner.ndim == 3 else inner
-        return cv2.resize(gray, cls.CANONICAL_SIZE, interpolation=cv2.INTER_AREA)
+        return cv2.equalizeHist(cv2.resize(gray, cls.CANONICAL_SIZE, interpolation=cv2.INTER_AREA))
 
     @classmethod
     def _pattern(cls, crop: np.ndarray) -> np.ndarray:
@@ -78,16 +88,17 @@ class CardClassifier:
     def add(self, name: str, crop: np.ndarray) -> None:
         self._templates.append(CardTemplate(name, self._pattern(crop)))
 
-    def classify(self, crop: np.ndarray) -> tuple[str | None, float]:
+    def classify(self, crop: np.ndarray) -> CardMatch:
         if crop.size == 0 or not self._templates:
-            return None, 0.0
+            return CardMatch(None, 0.0, 0.0)
         query = self.canonical(crop)
-        best_name, best_score = None, -1.0
-        for template in self._templates:
-            score = float(cv2.matchTemplate(query, template.pattern, cv2.TM_CCOEFF_NORMED).max())
-            if score > best_score:
-                best_name, best_score = template.name, score
-        return best_name, best_score
+        scored = sorted(
+            ((float(cv2.matchTemplate(query, t.pattern, cv2.TM_CCOEFF_NORMED).max()), t.name) for t in self._templates),
+            reverse=True,
+        )
+        best_score, best_name = scored[0]
+        runner_up = scored[1][0] if len(scored) > 1 else -1.0
+        return CardMatch(best_name, best_score, best_score - runner_up)
 
 
 class CardCollector:
@@ -131,7 +142,7 @@ class CardCollector:
     def offer(self, slot: int, crop: np.ndarray) -> Path | None:
         if not self._is_stable(slot, crop):
             return None
-        name, score = self._classifier.classify(crop)
+        name, score, _ = self._classifier.classify(crop)
         if name is not None and score >= self._min_score:
             return None
         new_name = f"{UNKNOWN_PREFIX}{self._next_index}"

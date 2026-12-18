@@ -16,6 +16,10 @@
     "defend": ["defense", "tank"],
     "push": ["win_condition", "tank"]
   },
+  "excluded_roles": ["spell"],
+  "card_push_positions": {
+    "goblin_barrel": { "left": [3, 6], "right": [14, 6] }
+  },
   "defense": {
     "min_elixir": 3.0,
     "threat_row": 13,
@@ -25,9 +29,6 @@
   "push": {
     "min_elixir": 9.0,
     "default_lane": "right",
-    "positions": {
-      "left": [3, 30],
-      "right": [14, 30]
-    }
+    "positions": { "left": [3, 30], "right": [14, 30] }
   }
 }

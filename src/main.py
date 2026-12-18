@@ -179,6 +179,7 @@ def build_extractor(vision: VisionConfig, detector: TroopDetector | None) -> Sta
         hand_reader=HandReader(vision.cards, load_card_classifier()),
         detector=detector,
         smoothing_window=vision.elixir.smoothing_window,
+        battle_exit_frames=20,
     )
 
 

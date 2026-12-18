@@ -84,7 +84,8 @@ class CardSettings:
     affordable_min_saturation: float = 70.0
     sample_inset: float = 0.15
     empty_max_std: float = 15.0
-    min_match_score: float = 0.6
+    min_match_score: float = 0.5
+    min_match_margin: float = 0.15
 
     @classmethod
     def from_dict(cls, data: dict) -> CardSettings:
@@ -93,6 +94,7 @@ class CardSettings:
             sample_inset=float(data.get("sample_inset", cls.sample_inset)),
             empty_max_std=float(data.get("empty_max_std", cls.empty_max_std)),
             min_match_score=float(data.get("min_match_score", cls.min_match_score)),
+            min_match_margin=float(data.get("min_match_margin", cls.min_match_margin)),
         )
 
 
@@ -140,7 +142,7 @@ class ElixirReader:
 
 
 class CardNamer(Protocol):
-    def classify(self, crop: np.ndarray) -> tuple[str | None, float]: ...
+    def classify(self, crop: np.ndarray) -> tuple[str | None, float, float]: ...
 
 
 class HandReader:
@@ -170,8 +172,9 @@ class HandReader:
     def name_of(self, frame: np.ndarray, slot: PixelRect) -> str | None:
         if self._namer is None:
             return None
-        name, score = self._namer.classify(slot.crop(frame))
-        return name if score >= self._settings.min_match_score else None
+        name, score, margin = self._namer.classify(slot.crop(frame))
+        confident = score >= self._settings.min_match_score and margin >= self._settings.min_match_margin
+        return name if confident else None
 
 
 class TroopDetector(Protocol):
@@ -244,6 +247,7 @@ class StateExtractor:
         smoothing_window: int = 3,
         clock: Callable[[], float] = time.monotonic,
         battle_debounce_frames: int = 3,
+        battle_exit_frames: int = 20,
     ) -> None:
         self._layout = layout
         self._elixir_reader = elixir_reader
@@ -252,7 +256,8 @@ class StateExtractor:
         self._clock = clock
         self._elixir_history: deque[float] = deque(maxlen=max(1, smoothing_window))
         self._resolved: ResolvedLayout | None = None
-        self._battle_debounce = max(1, battle_debounce_frames)
+        self._battle_enter_frames = max(1, battle_debounce_frames)
+        self._battle_exit_frames = max(1, battle_exit_frames)
         self._in_battle = False
         self._battle_disagreement = 0
 
@@ -273,13 +278,15 @@ class StateExtractor:
         )
 
     def in_battle(self, frame: np.ndarray) -> bool:
-        """Battle state only flips after it disagrees for a few frames, so end-of-match animations don't flicker."""
+        """Battle state only flips after disagreeing for several frames; leaving takes longer than entering,
+        because the bar can be briefly hidden mid-match (animations, banners) but a menu never shows it."""
         observed = self._elixir_reader.is_bar_visible(self.resolve(frame).elixir_bar.crop(frame))
         if observed == self._in_battle:
             self._battle_disagreement = 0
         else:
             self._battle_disagreement += 1
-            if self._battle_disagreement >= self._battle_debounce:
+            needed = self._battle_exit_frames if self._in_battle else self._battle_enter_frames
+            if self._battle_disagreement >= needed:
                 self._in_battle, self._battle_disagreement = observed, 0
         return self._in_battle
 

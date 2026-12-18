@@ -77,6 +77,8 @@ class EngineConfig:
     card_preference: tuple[int, ...] = (0, 1, 2, 3)
     card_roles: dict[str, str] = field(default_factory=dict)
     role_priority: dict[Mode, tuple[str, ...]] = field(default_factory=dict)
+    excluded_roles: tuple[str, ...] = ("spell",)
+    card_push_positions: dict[str, dict[str, tuple[int, int]]] = field(default_factory=dict)
     hold_seconds: float = 1.0
     hysteresis_elixir: float = 0.5
 
@@ -88,6 +90,11 @@ class EngineConfig:
             card_preference=tuple(int(i) for i in data.get("card_preference", cls.card_preference)),
             card_roles={str(k).lower(): str(v) for k, v in data.get("card_roles", {}).items()},
             role_priority={Mode(mode): tuple(roles) for mode, roles in data.get("role_priority", {}).items()},
+            excluded_roles=tuple(data.get("excluded_roles", cls.excluded_roles)),
+            card_push_positions={
+                str(name).lower(): {lane: (int(x), int(y)) for lane, (x, y) in lanes.items()}
+                for name, lanes in data.get("card_push_positions", {}).items()
+            },
             hold_seconds=float(data.get("hold_seconds", cls.hold_seconds)),
             hysteresis_elixir=float(data.get("hysteresis_elixir", cls.hysteresis_elixir)),
         )
@@ -99,7 +106,11 @@ class EngineConfig:
 
 
 class DecisionEngine:
-    """Rule-based advisor: defend against the closest enemy on our side, otherwise spend elixir when full."""
+    """Rule-based advisor: defend against the closest enemy on our side, otherwise spend elixir when full.
+
+    Cards are ranked by how well their role fits the situation (role_priority), then by card_preference.
+    Roles in excluded_roles (spells by default) are never suggested, since placing them needs a target.
+    """
 
     def __init__(self, config: EngineConfig, grid_cols: int = 18, grid_rows: int = 32) -> None:
         self._config = config
@@ -139,7 +150,9 @@ class DecisionEngine:
         if card is None:
             return None
         lane = self._weaker_lane(state.troops)
-        return Suggestion(card.index, rule.positions[lane], Mode.PUSH, f"Elixir cheio: {LANE_LABELS.get(lane, lane)}")
+        overrides = self._config.card_push_positions.get(card.name.lower(), {}) if card.name else {}
+        tile = overrides.get(lane, rule.positions[lane])
+        return Suggestion(card.index, tile, Mode.PUSH, f"Elixir cheio: {LANE_LABELS.get(lane, lane)}")
 
     def _threshold(self, mode: Mode, base: float) -> float:
         active = self._last is not None and self._last.mode is mode
@@ -162,19 +175,27 @@ class DecisionEngine:
             return self._config.push.default_lane
         return "left" if left < right else "right"
 
+    def _role(self, card: HandCard) -> str | None:
+        return self._config.card_roles.get(card.name.lower()) if card.name else None
+
+    def _rank(self, card: HandCard, mode: Mode) -> tuple[int, int]:
+        priorities = self._config.role_priority.get(mode, ())
+        role = self._role(card)
+        role_rank = priorities.index(role) if role in priorities else len(priorities)
+        preference = self._config.card_preference
+        return role_rank, preference.index(card.index) if card.index in preference else len(preference)
+
     def _pick_card(self, hand: Iterable[HandCard], mode: Mode) -> HandCard | None:
-        affordable = {card.index: card for card in hand if card.affordable}
-        if not affordable:
+        candidates = [card for card in hand if card.affordable and self._role(card) not in self._config.excluded_roles]
+        if not candidates:
             return None
-        if self._last is not None and self._last.mode is mode and self._last.card_index in affordable:
-            return affordable[self._last.card_index]
-        ordered = [affordable[i] for i in self._config.card_preference if i in affordable]
-        ordered += [card for index, card in affordable.items() if index not in self._config.card_preference]
-        for role in self._config.role_priority.get(mode, ()):
-            for card in ordered:
-                if card.name and self._config.card_roles.get(card.name.lower()) == role:
-                    return card
-        return ordered[0]
+        best = min(candidates, key=lambda card: self._rank(card, mode))
+        last = self._last
+        if last is not None and last.mode is mode:
+            previous = next((card for card in candidates if card.index == last.card_index), None)
+            if previous is not None and self._rank(previous, mode)[0] == self._rank(best, mode)[0]:
+                return previous
+        return best
 
     def _stabilize(self, candidate: Suggestion | None, state: GameState) -> Suggestion | None:
         if candidate is not None:

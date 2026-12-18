@@ -79,7 +79,7 @@ def test_card_classifier_matches_colored_grayed_and_scaled_art() -> None:
     archers = card_art(1)
     assert classifier.classify(archers)[0] == "archers"
     assert classifier.classify(grayed_out(archers))[0] == "archers"
-    name, score = classifier.classify(cv2.resize(archers, (45, 55), interpolation=cv2.INTER_AREA))
+    name, score, _ = classifier.classify(cv2.resize(archers, (45, 55), interpolation=cv2.INTER_AREA))
     assert name == "archers" and score > 0.6
     assert classifier.classify(card_art(99))[1] < 0.6
 
@@ -134,6 +134,7 @@ def make_extractor(vision: VisionConfig, debounce: int = 1) -> StateExtractor:
         HandReader(vision.cards),
         detector=MockTroopDetector(clock=lambda: 7.0),
         battle_debounce_frames=debounce,
+        battle_exit_frames=debounce,
     )
 
 
@@ -162,6 +163,31 @@ def battle_frame() -> np.ndarray:
     bar = vision.layout.resolve(515, 915).elixir_bar
     frame[bar.y0 : bar.y1, bar.x0 : bar.x1] = elixir_bar(bar.width, 0.5, height=bar.height)
     return frame
+
+
+def test_leaving_battle_takes_longer_than_entering() -> None:
+    vision = VisionConfig.load(DEFAULT_ROIS_PATH)
+    extractor = StateExtractor(
+        vision.layout,
+        ElixirReader(vision.elixir),
+        HandReader(vision.cards),
+        battle_debounce_frames=2,
+        battle_exit_frames=5,
+    )
+    menu, battle = np.zeros((915, 515, 3), dtype=np.uint8), battle_frame()
+    assert [extractor.extract(battle).in_battle for _ in range(2)] == [False, True]
+    assert [extractor.extract(menu).in_battle for _ in range(5)] == [True, True, True, True, False]
+
+
+def test_card_match_requires_margin_over_runner_up() -> None:
+    classifier = CardClassifier()
+    classifier.add("archers", card_art(1))
+    classifier.add("archers_copy", card_art(1))
+    name, score, margin = classifier.classify(card_art(1))
+    assert score > 0.9 and margin < 0.05
+    reader = HandReader(CardSettings(), classifier)
+    frame = card_art(1, (100, 100))
+    assert reader.name_of(frame, PixelRect(0, 0, 100, 100)) is None
 
 
 def test_battle_state_needs_consecutive_frames_to_flip() -> None:

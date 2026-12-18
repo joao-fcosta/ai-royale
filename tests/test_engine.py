@@ -77,3 +77,35 @@ def test_hysteresis_keeps_push_slightly_below_threshold() -> None:
     assert advisor.decide(state(9.0, cards, t=0.0)) is not None
     assert advisor.decide(state(8.7, cards, t=5.0)) is not None
     assert advisor.decide(state(8.0, cards, t=10.0)) is None
+
+
+DECK_CONFIG = EngineConfig.from_dict(
+    {
+        "card_roles": {"goblin_barrel": "win_condition", "knight": "tank", "rocket": "spell", "princess": "defense"},
+        "role_priority": {"defend": ["defense", "tank"], "push": ["win_condition", "tank"]},
+        "card_push_positions": {"goblin_barrel": {"left": [3, 6], "right": [14, 6]}},
+    }
+)
+
+
+def test_never_suggests_spells() -> None:
+    cards = hand(True, True, False, False, names=("rocket", None, None, None))
+    suggestion = DecisionEngine(DECK_CONFIG).decide(state(10.0, cards))
+    assert suggestion is not None and suggestion.card_index == 1
+    only_spell = hand(True, False, False, False, names=("rocket", None, None, None))
+    assert DecisionEngine(DECK_CONFIG).decide(state(10.0, only_spell)) is None
+
+
+def test_card_specific_push_position() -> None:
+    cards = hand(True, True, True, True, names=("princess", "goblin_barrel", "knight", "rocket"))
+    suggestion = DecisionEngine(DECK_CONFIG).decide(state(10.0, cards))
+    assert suggestion is not None and suggestion.card_index == 1 and suggestion.tile == (14, 6)
+
+
+def test_switches_to_better_role_when_it_arrives() -> None:
+    advisor = DecisionEngine(DECK_CONFIG)
+    first = advisor.decide(state(10.0, hand(True, True, False, False, names=("princess", None, None, None)), t=0.0))
+    assert first is not None and first.card_index == 0
+    arrived = hand(True, True, True, False, names=("princess", None, "goblin_barrel", None))
+    second = advisor.decide(state(10.0, arrived, t=0.5))
+    assert second is not None and second.card_index == 2
