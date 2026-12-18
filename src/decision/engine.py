@@ -81,6 +81,7 @@ class EngineConfig:
     role_priority: dict[Mode, tuple[str, ...]] = field(default_factory=dict)
     excluded_roles: tuple[str, ...] = ("spell",)
     card_push_positions: dict[str, dict[str, tuple[int, int]]] = field(default_factory=dict)
+    card_costs: dict[str, int] = field(default_factory=dict)
     hold_seconds: float = 1.0
     hysteresis_elixir: float = 0.5
 
@@ -99,6 +100,7 @@ class EngineConfig:
             },
             hold_seconds=float(data.get("hold_seconds", cls.hold_seconds)),
             hysteresis_elixir=float(data.get("hysteresis_elixir", cls.hysteresis_elixir)),
+            card_costs={str(name).lower(): int(cost) for name, cost in data.get("card_costs", {}).items()},
         )
 
     @classmethod

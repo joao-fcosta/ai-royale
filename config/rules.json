@@ -12,6 +12,16 @@
     "hero_barbarian_barrel": "spell",
     "rocket": "spell"
   },
+  "card_costs": {
+    "goblin_barrel": 3,
+    "hero_knight": 3,
+    "goblin_gang": 3,
+    "princess": 3,
+    "ice_spirit": 1,
+    "inferno_tower": 5,
+    "hero_barbarian_barrel": 2,
+    "rocket": 6
+  },
   "role_priority": {
     "defend": ["defense", "tank"],
     "push": ["win_condition", "tank"]

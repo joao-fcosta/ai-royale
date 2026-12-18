@@ -173,16 +173,17 @@ def load_card_classifier() -> CardClassifier:
     return classifier
 
 
-def build_extractor(vision: VisionConfig, detector: TroopDetector | None) -> StateExtractor:
-    return StateExtractor(
-        layout=vision.layout,
-        elixir_reader=ElixirReader(vision.elixir),
-        hand_reader=HandReader(vision.cards, load_card_classifier()),
-        detector=detector,
-        smoothing_window=vision.elixir.smoothing_window,
-        battle_exit_frames=20,
-        tracker=TroopTracker(vision.tracking),
-    )
+def build_extractor(vision: VisionConfig, detector: TroopDetector | None, **overrides) -> StateExtractor:
+    options = {
+        "layout": vision.layout,
+        "elixir_reader": ElixirReader(vision.elixir),
+        "hand_reader": HandReader(vision.cards, load_card_classifier()),
+        "detector": detector,
+        "smoothing_window": vision.elixir.smoothing_window,
+        "battle_exit_frames": 20,
+        "tracker": TroopTracker(vision.tracking),
+    }
+    return StateExtractor(**(options | overrides))
 
 
 def run_calibration(args: argparse.Namespace, title_patterns: tuple[str, ...]) -> int:

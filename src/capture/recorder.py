@@ -6,6 +6,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+TIMESTAMPS_FILE = "timestamps.csv"
+
 
 class FrameRecorder:
     """Saves raw frames at a fixed interval into one folder per session, to build datasets for training."""
@@ -34,5 +36,7 @@ class FrameRecorder:
         if not ok:
             raise OSError(f"Falha ao codificar {path}")
         encoded.tofile(str(path))
+        with (self._directory / TIMESTAMPS_FILE).open("a", encoding="utf-8") as log:
+            log.write(f"{path.name},{timestamp:.3f}\n")
         self._last_saved = timestamp
         return path

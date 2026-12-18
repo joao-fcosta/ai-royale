@@ -99,6 +99,25 @@ yolo detect train data=datasets\cr_troops\data.yaml model=yolo11n.pt imgsz=640 e
 python -m src.main --detector yolo --weights runs\detect\train\weights\best.pt
 ```
 
+## 5. Avaliar o motor com partidas gravadas
+
+```powershell
+python -m src.main --record --record-interval 0.5     # grave algumas partidas
+python -m src.tools.evaluate captures\session_XXXX --csv jogadas.csv
+```
+
+A ferramenta reproduz cada partida pelo pipeline completo e compara o motor com o que você jogou:
+
+- **Suas jogadas:** uma carta conhecida sai do slot, conferido pela queda de elixir com o custo em `card_costs`.
+- **Onde você jogou:** a gota rosa com o custo ("-3") que o jogo mostra no ponto de deploy. Marcadores que ficam parados mais de 2.5 s são interface (ex.: botão da habilidade do herói) e são ignorados.
+- **Métricas:**
+  - sugestão antes da jogada e se era a mesma carta;
+  - distância entre o tile sugerido e o real;
+  - tempo de reação a ameaças (motor × você);
+  - elixir desperdiçado;
+  - sugestões ignoradas.
+- **Arquivos:** o `--csv` salva todas as jogadas para análise. Sessões novas gravam `timestamps.csv`; nas antigas, `--interval` define o tempo entre frames.
+
 ## Como funciona
 
 ```
@@ -111,6 +130,8 @@ src/
 ├── vision/badge_detector.py    tropas e time pelos selos de nível
 ├── vision/tracker.py           trilhas entre frames: id, suavização, velocidade
 ├── tools/export_yolo.py        frames gravados → dataset YOLO pré-rotulado
+├── tools/evaluate.py           replay de partidas: motor × suas jogadas
+├── vision/deploy_markers.py    gota de custo de elixir no ponto de deploy
 ├── vision/calibration.py       ferramenta interativa de calibração
 ├── decision/engine.py          regras: defender a ameaça mais próxima; com o elixir cheio, jogar na lane mais fraca
 ├── overlay/overlay_window.py   janela PySide6 transparente, sempre no topo e que deixa os cliques passarem
