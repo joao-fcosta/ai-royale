@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from src.capture.window_capture import CaptureConfig
+from src.vision.badge_detector import BadgeSettings
 from src.vision.layout import Layout
 from src.vision.state_extractor import CardSettings, ElixirSettings
 
@@ -26,6 +27,7 @@ class VisionConfig:
     layout: Layout
     elixir: ElixirSettings
     cards: CardSettings
+    troops: BadgeSettings
 
     @classmethod
     def load(cls, path: Path, title_patterns: tuple[str, ...] = ()) -> VisionConfig:
@@ -36,4 +38,5 @@ class VisionConfig:
             layout=Layout.from_dict(data["layout"]),
             elixir=ElixirSettings.from_dict(data.get("elixir", {})),
             cards=CardSettings.from_dict(data.get("cards", {})),
+            troops=BadgeSettings.from_dict(data.get("troops", {})),
         )

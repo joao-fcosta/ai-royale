@@ -225,3 +225,5 @@ __marimo__/
 # cr-overlay
 captures/
 *.pt
+datasets/
+runs/

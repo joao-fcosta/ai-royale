@@ -127,12 +127,13 @@ def test_side_from_label() -> None:
     assert side_from_label("royal_giant") is Side.UNKNOWN
 
 
-def make_extractor(vision: VisionConfig) -> StateExtractor:
+def make_extractor(vision: VisionConfig, debounce: int = 1) -> StateExtractor:
     return StateExtractor(
         vision.layout,
         ElixirReader(vision.elixir),
         HandReader(vision.cards),
         detector=MockTroopDetector(clock=lambda: 7.0),
+        battle_debounce_frames=debounce,
     )
 
 
@@ -153,3 +154,20 @@ def test_pipeline_outside_battle_reports_nothing() -> None:
     state = make_extractor(vision).extract(np.zeros((915, 515, 3), dtype=np.uint8))
     assert not state.in_battle
     assert state.elixir is None and state.hand == () and state.troops == ()
+
+
+def battle_frame() -> np.ndarray:
+    vision = VisionConfig.load(DEFAULT_ROIS_PATH)
+    frame = np.zeros((915, 515, 3), dtype=np.uint8)
+    bar = vision.layout.resolve(515, 915).elixir_bar
+    frame[bar.y0 : bar.y1, bar.x0 : bar.x1] = elixir_bar(bar.width, 0.5, height=bar.height)
+    return frame
+
+
+def test_battle_state_needs_consecutive_frames_to_flip() -> None:
+    extractor = make_extractor(VisionConfig.load(DEFAULT_ROIS_PATH), debounce=3)
+    menu, battle = np.zeros((915, 515, 3), dtype=np.uint8), battle_frame()
+    assert [extractor.extract(battle).in_battle for _ in range(3)] == [False, False, True]
+    assert extractor.extract(menu).in_battle
+    assert extractor.extract(battle).in_battle
+    assert [extractor.extract(menu).in_battle for _ in range(3)] == [True, True, False]

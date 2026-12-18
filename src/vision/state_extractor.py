@@ -243,6 +243,7 @@ class StateExtractor:
         detector: TroopDetector | None = None,
         smoothing_window: int = 3,
         clock: Callable[[], float] = time.monotonic,
+        battle_debounce_frames: int = 3,
     ) -> None:
         self._layout = layout
         self._elixir_reader = elixir_reader
@@ -251,6 +252,9 @@ class StateExtractor:
         self._clock = clock
         self._elixir_history: deque[float] = deque(maxlen=max(1, smoothing_window))
         self._resolved: ResolvedLayout | None = None
+        self._battle_debounce = max(1, battle_debounce_frames)
+        self._in_battle = False
+        self._battle_disagreement = 0
 
     def extract(self, frame: np.ndarray) -> GameState:
         resolved = self.resolve(frame)
@@ -269,7 +273,15 @@ class StateExtractor:
         )
 
     def in_battle(self, frame: np.ndarray) -> bool:
-        return self._elixir_reader.is_bar_visible(self.resolve(frame).elixir_bar.crop(frame))
+        """Battle state only flips after it disagrees for a few frames, so end-of-match animations don't flicker."""
+        observed = self._elixir_reader.is_bar_visible(self.resolve(frame).elixir_bar.crop(frame))
+        if observed == self._in_battle:
+            self._battle_disagreement = 0
+        else:
+            self._battle_disagreement += 1
+            if self._battle_disagreement >= self._battle_debounce:
+                self._in_battle, self._battle_disagreement = observed, 0
+        return self._in_battle
 
     def resolve(self, frame: np.ndarray) -> ResolvedLayout:
         height, width = frame.shape[:2]

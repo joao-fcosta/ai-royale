@@ -49,8 +49,9 @@ O reconhecimento compara a arte da carta em tons de cinza, então funciona tamb�
 ## 3. Overlay
 
 ```powershell
-python -m src.main                       # tropas mock, para testar o pipeline
+python -m src.main                       # detector de tropas pelos selos de nível (padrão)
 python -m src.main --debug               # já inicia com a grade, as ROIs e as caixas das tropas
+python -m src.main --detector mock       # tropa falsa, para testar o pipeline sem jogar
 python -m src.main --detector none       # só elixir e cartas
 python -m src.main --detector yolo --weights modelos\cr.pt   # requer: pip install ultralytics
 ```
@@ -67,6 +68,33 @@ Teclas globais (funcionam com o jogo em foco): **F8** liga/desliga o debug · **
 | `--record` | grava frames das batalhas em `captures/session_*/` (base de dados para treinar o YOLO) |
 | `--record-interval 1.0` | segundos entre frames gravados |
 
+## 4. Detecção de tropas
+
+O detector padrão (`--detector badge`) não precisa de treino. Toda tropa tem um **selo de nível** acima da cabeça, e a cor do selo diz o time: **carmim** para o inimigo e **azul** para o seu. O detector:
+
+1. acha os dígitos do nível (brancos ou amarelos);
+2. confere se a borda ao redor deles tem a cor de um selo;
+3. considera que a tropa está logo abaixo do selo.
+
+Esse método não identifica *qual* tropa é, mas dá posição e time, que é o que o motor de decisão usa. Rótulos de vida das torres são ignorados pelas áreas das torres (`troops.excluded_tiles`). Todos os limiares ficam na seção `troops` do `rois.json`.
+
+### Rumo ao YOLO
+
+Grave partidas e exporte um dataset com recortes da arena, já pré-rotulados pelo detector de selos:
+
+```powershell
+python -m src.main --record --record-interval 0.5
+python -m src.tools.export_yolo captures\session_XXXX captures\session_YYYY --out datasets\cr_troops
+```
+
+Revise as caixas numa ferramenta de rotulagem (Label Studio, CVAT, Roboflow) e, se quiser, troque `ally_troop`/`enemy_troop` por classes de cada tropa. Depois treine e plugue os pesos:
+
+```powershell
+pip install ultralytics
+yolo detect train data=datasets\cr_troops\data.yaml model=yolo11n.pt imgsz=640 epochs=100
+python -m src.main --detector yolo --weights runs\detect\train\weights\best.pt
+```
+
 ## Como funciona
 
 ```
@@ -76,6 +104,8 @@ src/
 ├── vision/layout.py            ROIs normalizadas (0..1) → pixels; grade da arena 18x32
 ├── vision/state_extractor.py   batalha/elixir (cor HSV), mão (vazio/pagável/nome), detect_troops(frame)
 ├── vision/card_classifier.py   reconhece cartas por correlação com os templates de config/cards/
+├── vision/badge_detector.py    tropas e time pelos selos de nível
+├── tools/export_yolo.py        frames gravados → dataset YOLO pré-rotulado
 ├── vision/calibration.py       ferramenta interativa de calibração
 ├── decision/engine.py          regras: defender a ameaça mais próxima; com o elixir cheio, jogar na lane mais fraca
 ├── overlay/overlay_window.py   janela PySide6 transparente, sempre no topo e que deixa os cliques passarem

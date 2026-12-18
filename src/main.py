@@ -17,6 +17,7 @@ from src.config import CAPTURES_DIR, CARDS_DIR, DEFAULT_ROIS_PATH, DEFAULT_RULES
 from src.decision.engine import DecisionEngine, EngineConfig
 from src.overlay.hotkeys import VK_F8, VK_F9, VK_F10, GlobalHotkeys
 from src.overlay.overlay_window import OverlayFrame, OverlayWindow
+from src.vision.badge_detector import BadgeTroopDetector
 from src.vision.calibration import CalibrationSession, ImageFrameSource, WindowFrameSource
 from src.vision.card_classifier import CardClassifier, CardCollector
 from src.vision.state_extractor import (
@@ -142,7 +143,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--window-title", action="append", default=[], help="substring do titulo da janela (repetivel)")
     parser.add_argument("--fps", type=float, default=20.0)
     parser.add_argument("--debug", action="store_true", help="inicia com contorno da arena, grade e ROIs visiveis")
-    parser.add_argument("--detector", choices=("mock", "none", "yolo"), default="mock")
+    parser.add_argument("--detector", choices=("badge", "mock", "none", "yolo"), default="badge")
     parser.add_argument("--weights", type=Path, help="pesos .pt para --detector yolo")
     parser.add_argument("--confidence", type=float, default=0.4)
     parser.add_argument("--always-visible", action="store_true", help="mostra o overlay mesmo sem o emulador em foco")
@@ -150,7 +151,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def build_detector(args: argparse.Namespace) -> TroopDetector | None:
+def build_detector(args: argparse.Namespace, vision: VisionConfig) -> TroopDetector | None:
+    if args.detector == "badge":
+        return BadgeTroopDetector(vision.troops)
     if args.detector == "mock":
         return MockTroopDetector()
     if args.detector == "yolo":
@@ -229,7 +232,7 @@ def run_learn_cards(args: argparse.Namespace, title_patterns: tuple[str, ...]) -
 def run_overlay(args: argparse.Namespace, title_patterns: tuple[str, ...]) -> int:
     vision = VisionConfig.load(args.rois, title_patterns)
     engine = DecisionEngine(EngineConfig.load(args.rules), vision.layout.grid_cols, vision.layout.grid_rows)
-    extractor = build_extractor(vision, build_detector(args))
+    extractor = build_extractor(vision, build_detector(args, vision))
 
     os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"
     app = QApplication(sys.argv)
