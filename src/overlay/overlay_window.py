@@ -72,7 +72,7 @@ class OverlayWindow(QWidget):
     def toggle_debug(self) -> None:
         self._debug = not self._debug
         logger.info("Modo debug %s", "ligado" if self._debug else "desligado")
-        self.update()
+        self.show_frame(self._frame)
 
     @Slot()
     def toggle_hidden(self) -> None:
@@ -97,6 +97,8 @@ class OverlayWindow(QWidget):
 
     def _should_display(self, frame: OverlayFrame | None) -> bool:
         if frame is None or self._hidden_by_user:
+            return False
+        if not (frame.state.in_battle or self._debug):
             return False
         return self._always_visible or frame.window.is_foreground
 
@@ -196,12 +198,23 @@ class OverlayWindow(QWidget):
 
         small = self._font(layout, 0.75)
         painter.setFont(small)
-        for card, slot in zip(frame.state.hand, layout.cards, strict=True):
+        for slot in layout.cards:
             painter.setPen(QPen(_with_alpha(CARD_COLOR, 140), 1))
             painter.drawRect(_qrect(slot))
+        for card in frame.state.hand:
+            label = (card.name or "?") if card.present else "vazio"
             painter.setPen(TEXT_COLOR if card.affordable else QColor(150, 150, 150))
             painter.drawText(
-                _qrect(slot).adjusted(4, 2, -4, -2), Qt.AlignmentFlag.AlignBottom, f"S{card.saturation:.0f}"
+                _qrect(layout.cards[card.index]).adjusted(4, 2, -4, -2),
+                Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap,
+                f"{label}\nS{card.saturation:.0f}",
+            )
+        if layout.next_card is not None and frame.state.next_card:
+            painter.setPen(TEXT_COLOR)
+            painter.drawText(
+                _qrect(layout.next_card).adjusted(-20, -small.pixelSize() - 4, 20, 0),
+                Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter,
+                frame.state.next_card,
             )
 
         for troop in frame.state.troops:
@@ -212,5 +225,6 @@ class OverlayWindow(QWidget):
             painter.drawRect(box)
             painter.drawText(box.bottomLeft() + QPointF(0, small.pixelSize() + 2), f"{troop.label} {troop.tile}")
 
-        hud = f"{frame.fps:.0f} FPS  |  F8 debug  F9 ocultar  F10 sair"
+        battle = "batalha" if frame.state.in_battle else "fora de batalha"
+        hud = f"{frame.fps:.0f} FPS  |  {battle}  |  F8 debug  F9 ocultar  F10 sair"
         self._paint_label(painter, QPointF(self.width() / 2, layout.height * 0.012 + 8), hud, small, ARENA_COLOR)

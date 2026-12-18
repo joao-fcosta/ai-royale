@@ -3,12 +3,14 @@
   "hysteresis_elixir": 0.5,
   "card_preference": [0, 1, 2, 3],
   "card_roles": {
-    "knight": "defense",
-    "valkyrie": "defense",
-    "musketeer": "defense",
-    "hog_rider": "win_condition",
-    "giant": "tank",
-    "fireball": "spell"
+    "goblin_barrel": "win_condition",
+    "hero_knight": "tank",
+    "goblin_gang": "defense",
+    "princess": "defense",
+    "ice_spirit": "defense",
+    "inferno_tower": "defense",
+    "hero_barbarian_barrel": "spell",
+    "rocket": "spell"
   },
   "role_priority": {
     "defend": ["defense", "tank"],

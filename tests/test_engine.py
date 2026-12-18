@@ -11,7 +11,7 @@ LAYOUT = Layout(
 
 
 def hand(*affordable: bool, names: tuple[str | None, ...] = (None,) * 4) -> tuple[HandCard, ...]:
-    return tuple(HandCard(i, ok, 100.0 if ok else 10.0, names[i]) for i, ok in enumerate(affordable))
+    return tuple(HandCard(i, True, ok, 100.0 if ok else 10.0, names[i]) for i, ok in enumerate(affordable))
 
 
 def enemy(tile: tuple[int, int]) -> Detection:
@@ -19,7 +19,7 @@ def enemy(tile: tuple[int, int]) -> Detection:
 
 
 def state(elixir: float | None, cards, troops=(), t: float = 0.0) -> GameState:
-    return GameState(timestamp=t, layout=LAYOUT, elixir=elixir, hand=cards, troops=tuple(troops))
+    return GameState(timestamp=t, layout=LAYOUT, in_battle=True, elixir=elixir, hand=cards, troops=tuple(troops))
 
 
 def engine() -> DecisionEngine:
@@ -50,9 +50,17 @@ def test_no_suggestion_without_affordable_cards() -> None:
 
 
 def test_prefers_card_role_when_names_are_known() -> None:
+    config = EngineConfig.from_dict(
+        {
+            "card_roles": {"fireball": "spell", "giant": "tank", "hog_rider": "win_condition", "knight": "defense"},
+            "role_priority": {"defend": ["defense"], "push": ["win_condition", "tank"]},
+        }
+    )
     cards = hand(True, True, True, True, names=("fireball", "giant", "hog_rider", "knight"))
-    suggestion = engine().decide(state(10.0, cards))
+    suggestion = DecisionEngine(config).decide(state(10.0, cards))
     assert suggestion is not None and suggestion.card_index == 2
+    defense = DecisionEngine(config).decide(state(5.0, cards, [enemy((3, 20))]))
+    assert defense is not None and defense.card_index == 3
 
 
 def test_suggestion_held_briefly_then_released() -> None:

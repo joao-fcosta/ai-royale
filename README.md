@@ -32,10 +32,21 @@ A janela de calibração mostra a captura ao vivo com a arena (grade 18x32), a b
 Para confirmar a calibração, confira:
 
 - **elixir**: a linha branca abaixo da barra deve acompanhar a parte rosa. Se não acompanhar, ajuste `elixir.hsv_lower/hsv_upper`.
-- **cartas**: o valor `S` é a saturação média. Cartas que você consegue pagar ficam amarelas; as cinzas (sem elixir), vermelhas. Ajuste `cards.affordable_min_saturation` se necessário.
+- **cartas**: o valor `S` é a saturação média. Cartas que você consegue pagar ficam amarelas; as cinzas (sem elixir), vermelhas. Ajuste `cards.affordable_min_saturation` se necessário. Um slot vazio (logo depois de jogar uma carta) aparece como `vazio`.
+- **batalha**: o topo da arena mostra `em batalha` / `FORA de batalha`. A detecção usa as cores da barra de elixir (`elixir.battle_min_coverage`). Fora de batalha o overlay se esconde.
 - **área do jogo**: se a captura incluir a barra lateral ou o título do emulador, corte em pixels com `window.crop_px`.
 
-## 2. Overlay
+## 2. Aprender as cartas do seu deck
+
+```powershell
+python -m src.main --learn-cards
+```
+
+Jogue uma partida de treino e vá ciclando o deck. Cada carta nova que aparecer colorida na mão é salva em `config/cards/carta_N.png`, e o modo termina sozinho depois de 8 cartas. Depois disso, **renomeie cada arquivo com o nome da carta** (ex.: `hog_rider.png`). Esse nome aparece no overlay e é usado pelo `card_roles` do `rules.json`.
+
+O reconhecimento compara a arte da carta em tons de cinza, então funciona também com a carta acinzentada e com a próxima carta, que aparece menor. Se acertar pouco, ajuste `cards.min_match_score`.
+
+## 3. Overlay
 
 ```powershell
 python -m src.main                       # tropas mock, para testar o pipeline
@@ -53,14 +64,18 @@ Teclas globais (funcionam com o jogo em foco): **F8** liga/desliga o debug · **
 | `--always-visible` | mantém o overlay visível mesmo sem o emulador em foco |
 | `--capturable` | deixa o overlay aparecer em prints e gravações (por padrão ele fica oculto da captura para não poluir a leitura) |
 | `--rois` / `--rules` | caminhos alternativos para os arquivos de configuração |
+| `--record` | grava frames das batalhas em `captures/session_*/` (base de dados para treinar o YOLO) |
+| `--record-interval 1.0` | segundos entre frames gravados |
 
 ## Como funciona
 
 ```
 src/
 ├── capture/window_capture.py   localiza a janela (título → maior janela filha = área de render) e captura com mss
+├── capture/recorder.py         grava frames de batalha para montar datasets
 ├── vision/layout.py            ROIs normalizadas (0..1) → pixels; grade da arena 18x32
-├── vision/state_extractor.py   elixir (cor HSV), cartas pagáveis (saturação), detect_troops(frame)
+├── vision/state_extractor.py   batalha/elixir (cor HSV), mão (vazio/pagável/nome), detect_troops(frame)
+├── vision/card_classifier.py   reconhece cartas por correlação com os templates de config/cards/
 ├── vision/calibration.py       ferramenta interativa de calibração
 ├── decision/engine.py          regras: defender a ameaça mais próxima; com o elixir cheio, jogar na lane mais fraca
 ├── overlay/overlay_window.py   janela PySide6 transparente, sempre no topo e que deixa os cliques passarem
@@ -68,6 +83,7 @@ src/
 └── main.py                     CLI, thread de análise com FPS controlado → sinal Qt → overlay
 config/
 ├── rois.json                   janela, ROIs e limiares de visão
+├── cards/                      um PNG por carta conhecida (nome do arquivo = nome da carta)
 └── rules.json                  heurísticas do motor de decisão
 ```
 

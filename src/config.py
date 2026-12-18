@@ -12,6 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ROIS_PATH = PROJECT_ROOT / "config" / "rois.json"
 DEFAULT_RULES_PATH = PROJECT_ROOT / "config" / "rules.json"
 CAPTURES_DIR = PROJECT_ROOT / "captures"
+CARDS_DIR = PROJECT_ROOT / "config" / "cards"
 
 
 def load_json(path: Path) -> dict:

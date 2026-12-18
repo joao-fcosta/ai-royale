@@ -15,7 +15,7 @@ import numpy as np
 from src.capture.window_capture import CaptureConfig, WindowCapture, exclude_from_capture
 from src.config import VisionConfig
 from src.vision.layout import PixelRect, ResolvedLayout
-from src.vision.state_extractor import ElixirReader, HandReader
+from src.vision.state_extractor import CardNamer, ElixirReader, HandCard, HandReader
 
 logger = logging.getLogger(__name__)
 
@@ -88,10 +88,11 @@ def draw_rect(image: np.ndarray, rect: PixelRect, color, thickness: int = 1) -> 
 
 @dataclass
 class _Readings:
+    in_battle: bool
     elixir: float | None
     elixir_fraction: float
-    saturations: list[float]
-    affordable: list[bool]
+    hand: tuple[HandCard, ...]
+    next_card: str | None
 
 
 class CalibrationSession:
@@ -106,8 +107,10 @@ class CalibrationSession:
         config_loader: Callable[[Path], VisionConfig],
         output_dir: Path,
         live: bool,
+        card_namer: CardNamer | None = None,
     ) -> None:
         self._source = source
+        self._card_namer = card_namer
         self._config_path = config_path
         self._config_loader = config_loader
         self._output_dir = output_dir
@@ -196,18 +199,17 @@ class CalibrationSession:
         self._draw_hud(canvas, width, height)
         return canvas
 
-    @staticmethod
-    def _measure(frame: np.ndarray, config: VisionConfig) -> _Readings:
+    def _measure(self, frame: np.ndarray, config: VisionConfig) -> _Readings:
         full = config.layout.resolve(frame.shape[1], frame.shape[0])
         elixir_reader = ElixirReader(config.elixir)
-        hand_reader = HandReader(config.cards)
+        hand_reader = HandReader(config.cards, self._card_namer)
         elixir_roi = full.elixir_bar.crop(frame)
-        hand = hand_reader.read(frame, full.cards)
         return _Readings(
+            in_battle=elixir_reader.is_bar_visible(elixir_roi),
             elixir=elixir_reader.read(elixir_roi),
             elixir_fraction=elixir_reader.fill_fraction(elixir_roi) or 0.0,
-            saturations=[card.saturation for card in hand],
-            affordable=[card.affordable for card in hand],
+            hand=hand_reader.read(frame, full.cards),
+            next_card=hand_reader.name_of(frame, full.next_card) if full.next_card else None,
         )
 
     @staticmethod
@@ -226,7 +228,8 @@ class CalibrationSession:
             cv2.line(tinted, (arena.x0, y), (arena.x1, y), WHITE, 1)
         cv2.addWeighted(tinted, 0.25, canvas, 0.75, 0, dst=canvas)
         draw_rect(canvas, arena, GREEN, 2)
-        put_text(canvas, f"arena {grid.cols}x{grid.rows}", (arena.x0 + 4, arena.y0 + 16), GREEN)
+        battle = "em batalha" if readings.in_battle else "FORA de batalha"
+        put_text(canvas, f"arena {grid.cols}x{grid.rows}  {battle}", (arena.x0 + 4, arena.y0 + 16), GREEN)
 
         bar = layout.elixir_bar
         draw_rect(canvas, bar, MAGENTA, 2)
@@ -235,14 +238,17 @@ class CalibrationSession:
         elixir_text = "--" if readings.elixir is None else f"{readings.elixir:.1f}"
         put_text(canvas, f"elixir {elixir_text}", (max(2, bar.x0 - 82), bar.y1), WHITE)
 
-        for index, slot in enumerate(layout.cards):
-            ok = readings.affordable[index]
-            draw_rect(canvas, slot, YELLOW if ok else RED, 2)
-            put_text(canvas, f"c{index + 1} S{readings.saturations[index]:.0f}", (slot.x0 + 3, slot.y0 + 14), WHITE)
+        for card, slot in zip(readings.hand, layout.cards, strict=True):
+            draw_rect(canvas, slot, YELLOW if card.affordable else RED, 2)
+            label = (card.name or "?") if card.present else "vazio"
+            put_text(canvas, f"c{card.index + 1} S{card.saturation:.0f}", (slot.x0 + 3, slot.y0 + 14), WHITE)
+            put_text(canvas, label[:12], (slot.x0 + 3, slot.y0 + 30), WHITE)
 
         if layout.next_card is not None:
             draw_rect(canvas, layout.next_card, CYAN, 1)
-            put_text(canvas, "next", (layout.next_card.x0 + 2, layout.next_card.y0 - 4), CYAN)
+            put_text(
+                canvas, f"next {readings.next_card or ''}", (layout.next_card.x0 + 2, layout.next_card.y0 - 4), CYAN
+            )
 
     def _draw_hud(self, canvas: np.ndarray, width: int, height: int) -> None:
         cv2.rectangle(canvas, (0, 0), (canvas.shape[1], 22), (0, 0, 0), -1)

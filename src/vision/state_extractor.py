@@ -33,6 +33,7 @@ class Detection:
 @dataclass(frozen=True)
 class HandCard:
     index: int
+    present: bool
     affordable: bool
     saturation: float
     name: str | None = None
@@ -42,9 +43,11 @@ class HandCard:
 class GameState:
     timestamp: float
     layout: ResolvedLayout
+    in_battle: bool
     elixir: float | None
     hand: tuple[HandCard, ...]
     troops: tuple[Detection, ...]
+    next_card: str | None = None
 
 
 @dataclass(frozen=True)
@@ -55,6 +58,10 @@ class ElixirSettings:
     gap_tolerance: float = 0.03
     max_elixir: int = 10
     smoothing_window: int = 3
+    hidden_left_fraction: float = 0.0
+    empty_hsv_lower: tuple[int, int, int] = (100, 150, 70)
+    empty_hsv_upper: tuple[int, int, int] = (118, 255, 160)
+    battle_min_coverage: float = 0.6
 
     @classmethod
     def from_dict(cls, data: dict) -> ElixirSettings:
@@ -65,6 +72,10 @@ class ElixirSettings:
             gap_tolerance=float(data.get("gap_tolerance", cls.gap_tolerance)),
             max_elixir=int(data.get("max_elixir", cls.max_elixir)),
             smoothing_window=int(data.get("smoothing_window", cls.smoothing_window)),
+            hidden_left_fraction=float(data.get("hidden_left_fraction", cls.hidden_left_fraction)),
+            empty_hsv_lower=tuple(data.get("empty_hsv_lower", cls.empty_hsv_lower)),
+            empty_hsv_upper=tuple(data.get("empty_hsv_upper", cls.empty_hsv_upper)),
+            battle_min_coverage=float(data.get("battle_min_coverage", cls.battle_min_coverage)),
         )
 
 
@@ -72,32 +83,54 @@ class ElixirSettings:
 class CardSettings:
     affordable_min_saturation: float = 70.0
     sample_inset: float = 0.15
+    empty_max_std: float = 15.0
+    min_match_score: float = 0.6
 
     @classmethod
     def from_dict(cls, data: dict) -> CardSettings:
         return cls(
             affordable_min_saturation=float(data.get("affordable_min_saturation", cls.affordable_min_saturation)),
             sample_inset=float(data.get("sample_inset", cls.sample_inset)),
+            empty_max_std=float(data.get("empty_max_std", cls.empty_max_std)),
+            min_match_score=float(data.get("min_match_score", cls.min_match_score)),
         )
 
 
 class ElixirReader:
-    """Estimates elixir from how much of the bar ROI is covered by the pink/purple fill color."""
+    """Estimates elixir from how much of the bar ROI is covered by the pink/purple fill color.
+
+    The bar only exists during a battle, so its colors (fill or empty segments) also tell whether one is running.
+    The elixir drop icon covers the first segment: below one elixir the reading is 0.
+    """
 
     def __init__(self, settings: ElixirSettings) -> None:
         self._settings = settings
-        self._lower = np.array(settings.hsv_lower, dtype=np.uint8)
-        self._upper = np.array(settings.hsv_upper, dtype=np.uint8)
+        self._fill_range = (np.array(settings.hsv_lower, np.uint8), np.array(settings.hsv_upper, np.uint8))
+        self._empty_range = (np.array(settings.empty_hsv_lower, np.uint8), np.array(settings.empty_hsv_upper, np.uint8))
+
+    def bar_coverage(self, roi: np.ndarray) -> float:
+        if roi.size == 0:
+            return 0.0
+        hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+        bar_colors = cv2.inRange(hsv, *self._fill_range) | cv2.inRange(hsv, *self._empty_range)
+        return float(bar_colors.mean() / 255.0)
+
+    def is_bar_visible(self, roi: np.ndarray) -> bool:
+        return self.bar_coverage(roi) >= self._settings.battle_min_coverage
 
     def fill_fraction(self, roi: np.ndarray) -> float | None:
         if roi.size == 0:
             return None
-        mask = cv2.inRange(cv2.cvtColor(roi, cv2.COLOR_BGR2HSV), self._lower, self._upper)
+        mask = cv2.inRange(cv2.cvtColor(roi, cv2.COLOR_BGR2HSV), *self._fill_range)
         filled = (mask.mean(axis=0) / 255.0 >= self._settings.column_fill_ratio).astype(np.uint8)
         gap = max(1, round(filled.size * self._settings.gap_tolerance))
         kernel = np.ones((1, 2 * gap + 1), dtype=np.uint8)
-        closed = cv2.morphologyEx(filled[np.newaxis, :], cv2.MORPH_CLOSE, kernel)
-        return float(closed.mean())
+        closed = cv2.morphologyEx(filled[np.newaxis, :], cv2.MORPH_CLOSE, kernel)[0]
+        hidden = self._settings.hidden_left_fraction
+        visible = closed[round(closed.size * hidden) :]
+        if visible.size == 0 or not visible.any():
+            return 0.0
+        return hidden + float(visible.mean()) * (1.0 - hidden)
 
     def read(self, roi: np.ndarray) -> float | None:
         fraction = self.fill_fraction(roi)
@@ -106,24 +139,39 @@ class ElixirReader:
         return round(fraction * self._settings.max_elixir, 1)
 
 
+class CardNamer(Protocol):
+    def classify(self, crop: np.ndarray) -> tuple[str | None, float]: ...
+
+
 class HandReader:
-    """Cards the player cannot afford are rendered desaturated; saturation tells them apart."""
+    """Reads each hand slot: empty slots are flat, unaffordable cards are desaturated, art identifies the card."""
 
-    def __init__(self, settings: CardSettings) -> None:
+    def __init__(self, settings: CardSettings, namer: CardNamer | None = None) -> None:
         self._settings = settings
+        self._namer = namer
 
-    def saturation(self, frame: np.ndarray, slot: PixelRect) -> float:
-        roi = slot.inset(self._settings.sample_inset).crop(frame)
-        if roi.size == 0:
-            return 0.0
-        return float(cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)[:, :, 1].mean())
+    def read_slot(self, frame: np.ndarray, index: int, slot: PixelRect) -> HandCard:
+        sample = slot.inset(self._settings.sample_inset).crop(frame)
+        if sample.size == 0:
+            return HandCard(index=index, present=False, affordable=False, saturation=0.0)
+        saturation = float(cv2.cvtColor(sample, cv2.COLOR_BGR2HSV)[:, :, 1].mean())
+        present = float(cv2.cvtColor(sample, cv2.COLOR_BGR2GRAY).std()) > self._settings.empty_max_std
+        return HandCard(
+            index=index,
+            present=present,
+            affordable=present and saturation >= self._settings.affordable_min_saturation,
+            saturation=saturation,
+            name=self.name_of(frame, slot) if present else None,
+        )
 
     def read(self, frame: np.ndarray, slots: Sequence[PixelRect]) -> tuple[HandCard, ...]:
-        threshold = self._settings.affordable_min_saturation
-        return tuple(
-            HandCard(index=index, affordable=saturation >= threshold, saturation=saturation)
-            for index, saturation in ((i, self.saturation(frame, slot)) for i, slot in enumerate(slots))
-        )
+        return tuple(self.read_slot(frame, index, slot) for index, slot in enumerate(slots))
+
+    def name_of(self, frame: np.ndarray, slot: PixelRect) -> str | None:
+        if self._namer is None:
+            return None
+        name, score = self._namer.classify(slot.crop(frame))
+        return name if score >= self._settings.min_match_score else None
 
 
 class TroopDetector(Protocol):
@@ -206,13 +254,22 @@ class StateExtractor:
 
     def extract(self, frame: np.ndarray) -> GameState:
         resolved = self.resolve(frame)
+        if not self.in_battle(frame):
+            self._elixir_history.clear()
+            return GameState(timestamp=self._clock(), layout=resolved, in_battle=False, elixir=None, hand=(), troops=())
+        next_slot = resolved.next_card
         return GameState(
             timestamp=self._clock(),
             layout=resolved,
+            in_battle=True,
             elixir=self.read_elixir(frame),
             hand=self._hand_reader.read(frame, resolved.cards),
             troops=tuple(self.detect_troops(frame)),
+            next_card=self._hand_reader.name_of(frame, next_slot) if next_slot else None,
         )
+
+    def in_battle(self, frame: np.ndarray) -> bool:
+        return self._elixir_reader.is_bar_visible(self.resolve(frame).elixir_bar.crop(frame))
 
     def resolve(self, frame: np.ndarray) -> ResolvedLayout:
         height, width = frame.shape[:2]
