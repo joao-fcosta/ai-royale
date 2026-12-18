@@ -1,1 +1,92 @@
-# ia-royale
+# ai-royale — CR Overlay
+
+Assistente visual em tempo real para Clash Royale rodando no **MSI App Player** (Windows).
+Ele só **lê a tela** e desenha sugestões numa janela transparente por cima do jogo: não injeta código, não lê memória e não envia cliques nem teclas.
+
+## Instalação
+
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+Requer Python 3.12+ no Windows 10 (2004+) ou 11.
+
+## 1. Calibração
+
+Deixe o MSI App Player aberto **em retrato** (ex.: `540x960` ou `720x1280`) numa partida ou no treino, e rode:
+
+```powershell
+python -m src.main --calibrate
+```
+
+A janela de calibração mostra a captura ao vivo com a arena (grade 18x32), a barra de elixir, as 4 cartas e a próxima carta desenhadas por cima.
+
+- Edite `config/rois.json` e **salve**: a janela recarrega na hora.
+- Passe o mouse para ver a coordenada normalizada `x/y` e o tile da arena.
+- **Arraste** um retângulo: o JSON `{"x":…, "y":…, "w":…, "h":…}` é impresso no terminal, pronto para colar.
+- Teclas: `r` recaptura, `l` liga/desliga o modo ao vivo, `s` salva o print cru + o anotado em `captures/`, `q`/`Esc` sai.
+- Também funciona com um print salvo: `python -m src.main --calibrate --image captures\raw_XXXX.png`.
+
+Para confirmar a calibração, confira:
+
+- **elixir**: a linha branca abaixo da barra deve acompanhar a parte rosa. Se não acompanhar, ajuste `elixir.hsv_lower/hsv_upper`.
+- **cartas**: o valor `S` é a saturação média. Cartas que você consegue pagar ficam amarelas; as cinzas (sem elixir), vermelhas. Ajuste `cards.affordable_min_saturation` se necessário.
+- **área do jogo**: se a captura incluir a barra lateral ou o título do emulador, corte em pixels com `window.crop_px`.
+
+## 2. Overlay
+
+```powershell
+python -m src.main                       # tropas mock, para testar o pipeline
+python -m src.main --debug               # já inicia com a grade, as ROIs e as caixas das tropas
+python -m src.main --detector none       # só elixir e cartas
+python -m src.main --detector yolo --weights modelos\cr.pt   # requer: pip install ultralytics
+```
+
+Teclas globais (funcionam com o jogo em foco): **F8** liga/desliga o debug · **F9** oculta/mostra · **F10** sai.
+
+| Flag | Efeito |
+|---|---|
+| `--fps 20` | FPS alvo do loop de análise |
+| `--window-title "texto"` | substring do título da janela (pode repetir); substitui `window.title_patterns` |
+| `--always-visible` | mantém o overlay visível mesmo sem o emulador em foco |
+| `--capturable` | deixa o overlay aparecer em prints e gravações (por padrão ele fica oculto da captura para não poluir a leitura) |
+| `--rois` / `--rules` | caminhos alternativos para os arquivos de configuração |
+
+## Como funciona
+
+```
+src/
+├── capture/window_capture.py   localiza a janela (título → maior janela filha = área de render) e captura com mss
+├── vision/layout.py            ROIs normalizadas (0..1) → pixels; grade da arena 18x32
+├── vision/state_extractor.py   elixir (cor HSV), cartas pagáveis (saturação), detect_troops(frame)
+├── vision/calibration.py       ferramenta interativa de calibração
+├── decision/engine.py          regras: defender a ameaça mais próxima; com o elixir cheio, jogar na lane mais fraca
+├── overlay/overlay_window.py   janela PySide6 transparente, sempre no topo e que deixa os cliques passarem
+├── overlay/hotkeys.py          F8/F9/F10 sem precisar de foco
+└── main.py                     CLI, thread de análise com FPS controlado → sinal Qt → overlay
+config/
+├── rois.json                   janela, ROIs e limiares de visão
+└── rules.json                  heurísticas do motor de decisão
+```
+
+**Tiles da arena:** `tile_x` vai de 0 a 17 (da esquerda para a direita) e `tile_y` de 0 a 31 (de cima, lado inimigo, para baixo, o seu lado). O rio fica nas linhas 15 e 16.
+
+**Regras (`config/rules.json`):**
+
+- **Defesa:** um inimigo em `tile_y >= threat_row` dispara a sugestão. A posição fica `y_offset` tiles atrás dele, puxada até `pull_to_center` tiles para o centro.
+- **Ataque:** com o elixir em `push.min_elixir` ou mais, sugere jogar em `positions.left` ou `positions.right`, na lane com menos inimigos.
+- **Escolha da carta:** uma carta pagável segundo `card_preference`. Quando o nome da carta for conhecido, `card_roles` e `role_priority` passam a valer.
+- **Estabilidade:** a sugestão se mantém por `hold_seconds`, e o `hysteresis_elixir` evita que ela pisque quando o elixir fica oscilando perto do limiar.
+
+**Plugar o YOLO:** `YoloTroopDetector` roda o modelo no recorte da arena. Para definir o lado, o nome da classe precisa conter `enemy`, `red` ou `opponent` (inimigo), ou `ally`, `friendly` ou `blue` (aliado). Exemplo: `enemy_knight`. Para outro modelo, implemente o protocolo `TroopDetector.detect(frame, grid) -> list[Detection]`.
+
+## Testes
+
+```powershell
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+> Ferramentas de terceiros que dão vantagem em partidas podem violar os Termos de Serviço da Supercell. Use por sua conta e risco, de preferência no modo treino.

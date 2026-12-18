@@ -1,0 +1,190 @@
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
+
+from src.vision.state_extractor import Detection, GameState, HandCard, Side
+
+LANE_LABELS = {"left": "esquerda", "right": "direita"}
+
+
+class Mode(StrEnum):
+    DEFEND = "defend"
+    PUSH = "push"
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    card_index: int
+    tile: tuple[int, int]
+    mode: Mode
+    reason: str
+
+
+@dataclass(frozen=True)
+class DefenseRule:
+    min_elixir: float = 3.0
+    threat_row: int = 13
+    y_offset: int = 3
+    pull_to_center: int = 2
+
+    @classmethod
+    def from_dict(cls, data: dict) -> DefenseRule:
+        return cls(
+            min_elixir=float(data.get("min_elixir", cls.min_elixir)),
+            threat_row=int(data.get("threat_row", cls.threat_row)),
+            y_offset=int(data.get("y_offset", cls.y_offset)),
+            pull_to_center=int(data.get("pull_to_center", cls.pull_to_center)),
+        )
+
+
+def _default_push_positions() -> dict[str, tuple[int, int]]:
+    return {"left": (3, 30), "right": (14, 30)}
+
+
+@dataclass(frozen=True)
+class PushRule:
+    min_elixir: float = 9.0
+    default_lane: str = "right"
+    positions: dict[str, tuple[int, int]] = field(default_factory=_default_push_positions)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> PushRule:
+        positions = data.get("positions")
+        rule = cls(
+            min_elixir=float(data.get("min_elixir", cls.min_elixir)),
+            default_lane=str(data.get("default_lane", cls.default_lane)),
+            positions=(
+                {lane: (int(x), int(y)) for lane, (x, y) in positions.items()}
+                if positions
+                else _default_push_positions()
+            ),
+        )
+        missing = {"left", "right", rule.default_lane} - rule.positions.keys()
+        if missing:
+            raise ValueError(f"push.positions sem as lanes: {sorted(missing)}")
+        return rule
+
+
+@dataclass(frozen=True)
+class EngineConfig:
+    defense: DefenseRule = field(default_factory=DefenseRule)
+    push: PushRule = field(default_factory=PushRule)
+    card_preference: tuple[int, ...] = (0, 1, 2, 3)
+    card_roles: dict[str, str] = field(default_factory=dict)
+    role_priority: dict[Mode, tuple[str, ...]] = field(default_factory=dict)
+    hold_seconds: float = 1.0
+    hysteresis_elixir: float = 0.5
+
+    @classmethod
+    def from_dict(cls, data: dict) -> EngineConfig:
+        return cls(
+            defense=DefenseRule.from_dict(data.get("defense", {})),
+            push=PushRule.from_dict(data.get("push", {})),
+            card_preference=tuple(int(i) for i in data.get("card_preference", cls.card_preference)),
+            card_roles={str(k).lower(): str(v) for k, v in data.get("card_roles", {}).items()},
+            role_priority={Mode(mode): tuple(roles) for mode, roles in data.get("role_priority", {}).items()},
+            hold_seconds=float(data.get("hold_seconds", cls.hold_seconds)),
+            hysteresis_elixir=float(data.get("hysteresis_elixir", cls.hysteresis_elixir)),
+        )
+
+    @classmethod
+    def load(cls, path: Path) -> EngineConfig:
+        with path.open(encoding="utf-8") as handle:
+            return cls.from_dict(json.load(handle))
+
+
+class DecisionEngine:
+    """Rule-based advisor: defend against the closest enemy on our side, otherwise spend elixir when full."""
+
+    def __init__(self, config: EngineConfig, grid_cols: int = 18, grid_rows: int = 32) -> None:
+        self._config = config
+        self._cols = grid_cols
+        self._rows = grid_rows
+        self._own_first_row = grid_rows // 2 + 1
+        self._last: Suggestion | None = None
+        self._last_time = -math.inf
+
+    def decide(self, state: GameState) -> Suggestion | None:
+        if state.elixir is None:
+            self._last = None
+            return None
+        candidate = self._defend(state) or self._push(state)
+        return self._stabilize(candidate, state)
+
+    def _defend(self, state: GameState) -> Suggestion | None:
+        rule = self._config.defense
+        threats = [
+            troop
+            for troop in state.troops
+            if troop.side is Side.ENEMY and troop.tile is not None and troop.tile[1] >= rule.threat_row
+        ]
+        if not threats or state.elixir < self._threshold(Mode.DEFEND, rule.min_elixir):
+            return None
+        threat = max(threats, key=lambda troop: troop.tile[1])
+        card = self._pick_card(state.hand, Mode.DEFEND)
+        if card is None:
+            return None
+        return Suggestion(card.index, self._defensive_tile(threat.tile), Mode.DEFEND, f"Defender {threat.label}")
+
+    def _push(self, state: GameState) -> Suggestion | None:
+        rule = self._config.push
+        if state.elixir < self._threshold(Mode.PUSH, rule.min_elixir):
+            return None
+        card = self._pick_card(state.hand, Mode.PUSH)
+        if card is None:
+            return None
+        lane = self._weaker_lane(state.troops)
+        return Suggestion(card.index, rule.positions[lane], Mode.PUSH, f"Elixir cheio: {LANE_LABELS.get(lane, lane)}")
+
+    def _threshold(self, mode: Mode, base: float) -> float:
+        active = self._last is not None and self._last.mode is mode
+        return base - self._config.hysteresis_elixir if active else base
+
+    def _defensive_tile(self, troop_tile: tuple[int, int]) -> tuple[int, int]:
+        rule = self._config.defense
+        tile_x, tile_y = troop_tile
+        center = (self._cols - 1) / 2
+        shift = max(-rule.pull_to_center, min(rule.pull_to_center, center - tile_x))
+        x = min(max(round(tile_x + shift), 0), self._cols - 1)
+        y = min(max(tile_y + rule.y_offset, self._own_first_row), self._rows - 1)
+        return x, y
+
+    def _weaker_lane(self, troops: Iterable[Detection]) -> str:
+        enemy_x = [troop.tile[0] for troop in troops if troop.side is Side.ENEMY and troop.tile is not None]
+        left = sum(1 for x in enemy_x if x < self._cols / 2)
+        right = len(enemy_x) - left
+        if left == right:
+            return self._config.push.default_lane
+        return "left" if left < right else "right"
+
+    def _pick_card(self, hand: Iterable[HandCard], mode: Mode) -> HandCard | None:
+        affordable = {card.index: card for card in hand if card.affordable}
+        if not affordable:
+            return None
+        if self._last is not None and self._last.mode is mode and self._last.card_index in affordable:
+            return affordable[self._last.card_index]
+        ordered = [affordable[i] for i in self._config.card_preference if i in affordable]
+        ordered += [card for index, card in affordable.items() if index not in self._config.card_preference]
+        for role in self._config.role_priority.get(mode, ()):
+            for card in ordered:
+                if card.name and self._config.card_roles.get(card.name.lower()) == role:
+                    return card
+        return ordered[0]
+
+    def _stabilize(self, candidate: Suggestion | None, state: GameState) -> Suggestion | None:
+        if candidate is not None:
+            self._last, self._last_time = candidate, state.timestamp
+            return candidate
+        last = self._last
+        still_playable = last is not None and any(
+            card.index == last.card_index and card.affordable for card in state.hand
+        )
+        if still_playable and state.timestamp - self._last_time < self._config.hold_seconds:
+            return last
+        self._last = None
+        return None

@@ -1,0 +1,71 @@
+from src.config import DEFAULT_RULES_PATH
+from src.decision.engine import DecisionEngine, EngineConfig, Mode
+from src.vision.layout import Layout, NormRect, PixelRect
+from src.vision.state_extractor import Detection, GameState, HandCard, Side
+
+LAYOUT = Layout(
+    arena=NormRect(0.0, 0.0, 1.0, 0.8),
+    elixir_bar=NormRect(0.3, 0.95, 0.6, 0.02),
+    cards=tuple(NormRect(0.2 + 0.19 * i, 0.82, 0.18, 0.12) for i in range(4)),
+).resolve(720, 1280)
+
+
+def hand(*affordable: bool, names: tuple[str | None, ...] = (None,) * 4) -> tuple[HandCard, ...]:
+    return tuple(HandCard(i, ok, 100.0 if ok else 10.0, names[i]) for i, ok in enumerate(affordable))
+
+
+def enemy(tile: tuple[int, int]) -> Detection:
+    return Detection("enemy_knight", 0.9, PixelRect(0, 0, 1, 1), Side.ENEMY, tile)
+
+
+def state(elixir: float | None, cards, troops=(), t: float = 0.0) -> GameState:
+    return GameState(timestamp=t, layout=LAYOUT, elixir=elixir, hand=cards, troops=tuple(troops))
+
+
+def engine() -> DecisionEngine:
+    return DecisionEngine(EngineConfig.load(DEFAULT_RULES_PATH))
+
+
+def test_defends_against_enemy_on_our_side() -> None:
+    suggestion = engine().decide(state(5.0, hand(False, True, True, False), [enemy((3, 20))]))
+    assert suggestion is not None
+    assert suggestion.mode is Mode.DEFEND
+    assert suggestion.card_index == 1
+    assert suggestion.tile == (5, 23)
+
+
+def test_ignores_enemy_still_on_their_side() -> None:
+    assert engine().decide(state(5.0, hand(True, True, True, True), [enemy((3, 5))])) is None
+
+
+def test_pushes_at_full_elixir_on_lane_without_enemies() -> None:
+    suggestion = engine().decide(state(10.0, hand(True, True, True, True), [enemy((14, 4))]))
+    assert suggestion is not None
+    assert suggestion.mode is Mode.PUSH
+    assert suggestion.tile == (3, 30)
+
+
+def test_no_suggestion_without_affordable_cards() -> None:
+    assert engine().decide(state(10.0, hand(False, False, False, False))) is None
+
+
+def test_prefers_card_role_when_names_are_known() -> None:
+    cards = hand(True, True, True, True, names=("fireball", "giant", "hog_rider", "knight"))
+    suggestion = engine().decide(state(10.0, cards))
+    assert suggestion is not None and suggestion.card_index == 2
+
+
+def test_suggestion_held_briefly_then_released() -> None:
+    advisor = engine()
+    cards = hand(True, True, True, True)
+    first = advisor.decide(state(10.0, cards, t=0.0))
+    assert advisor.decide(state(4.0, cards, t=0.5)) == first
+    assert advisor.decide(state(4.0, cards, t=2.0)) is None
+
+
+def test_hysteresis_keeps_push_slightly_below_threshold() -> None:
+    advisor = engine()
+    cards = hand(True, True, True, True)
+    assert advisor.decide(state(9.0, cards, t=0.0)) is not None
+    assert advisor.decide(state(8.7, cards, t=5.0)) is not None
+    assert advisor.decide(state(8.0, cards, t=10.0)) is None

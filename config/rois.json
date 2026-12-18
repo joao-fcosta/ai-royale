@@ -1,0 +1,31 @@
+{
+  "window": {
+    "title_patterns": ["MSI App Player", "BlueStacks"],
+    "use_render_child": true,
+    "crop_px": { "left": 0, "top": 0, "right": 0, "bottom": 0 }
+  },
+  "layout": {
+    "arena": { "x": 0.025, "y": 0.085, "w": 0.95, "h": 0.69 },
+    "elixir_bar": { "x": 0.29, "y": 0.955, "w": 0.68, "h": 0.02 },
+    "cards": [
+      { "x": 0.205, "y": 0.825, "w": 0.178, "h": 0.12 },
+      { "x": 0.395, "y": 0.825, "w": 0.178, "h": 0.12 },
+      { "x": 0.585, "y": 0.825, "w": 0.178, "h": 0.12 },
+      { "x": 0.775, "y": 0.825, "w": 0.178, "h": 0.12 }
+    ],
+    "next_card": { "x": 0.035, "y": 0.885, "w": 0.105, "h": 0.085 },
+    "grid": { "cols": 18, "rows": 32 }
+  },
+  "elixir": {
+    "hsv_lower": [135, 90, 110],
+    "hsv_upper": [170, 255, 255],
+    "column_fill_ratio": 0.35,
+    "gap_tolerance": 0.03,
+    "max_elixir": 10,
+    "smoothing_window": 3
+  },
+  "cards": {
+    "affordable_min_saturation": 70,
+    "sample_inset": 0.15
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "hold_seconds": 1.0,
+  "hysteresis_elixir": 0.5,
+  "card_preference": [0, 1, 2, 3],
+  "card_roles": {
+    "knight": "defense",
+    "valkyrie": "defense",
+    "musketeer": "defense",
+    "hog_rider": "win_condition",
+    "giant": "tank",
+    "fireball": "spell"
+  },
+  "role_priority": {
+    "defend": ["defense", "tank"],
+    "push": ["win_condition", "tank"]
+  },
+  "defense": {
+    "min_elixir": 3.0,
+    "threat_row": 13,
+    "y_offset": 3,
+    "pull_to_center": 2
+  },
+  "push": {
+    "min_elixir": 9.0,
+    "default_lane": "right",
+    "positions": {
+      "left": [3, 30],
+      "right": [14, 30]
+    }
+  }
+}
