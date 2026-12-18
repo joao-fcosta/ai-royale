@@ -7,12 +7,15 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import cv2
 import numpy as np
 
 from src.vision.layout import ArenaGrid, Layout, PixelRect, ResolvedLayout
+
+if TYPE_CHECKING:
+    from src.vision.tracker import TroopTracker
 
 
 class Side(StrEnum):
@@ -28,6 +31,8 @@ class Detection:
     box: PixelRect
     side: Side
     tile: tuple[int, int] | None = None
+    track_id: int | None = None
+    velocity: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -248,11 +253,13 @@ class StateExtractor:
         clock: Callable[[], float] = time.monotonic,
         battle_debounce_frames: int = 3,
         battle_exit_frames: int = 20,
+        tracker: TroopTracker | None = None,
     ) -> None:
         self._layout = layout
         self._elixir_reader = elixir_reader
         self._hand_reader = hand_reader
         self._detector = detector
+        self._tracker = tracker
         self._clock = clock
         self._elixir_history: deque[float] = deque(maxlen=max(1, smoothing_window))
         self._resolved: ResolvedLayout | None = None
@@ -263,17 +270,20 @@ class StateExtractor:
 
     def extract(self, frame: np.ndarray) -> GameState:
         resolved = self.resolve(frame)
+        now = self._clock()
         if not self.in_battle(frame):
             self._elixir_history.clear()
-            return GameState(timestamp=self._clock(), layout=resolved, in_battle=False, elixir=None, hand=(), troops=())
+            if self._tracker is not None:
+                self._tracker.reset()
+            return GameState(timestamp=now, layout=resolved, in_battle=False, elixir=None, hand=(), troops=())
         next_slot = resolved.next_card
         return GameState(
-            timestamp=self._clock(),
+            timestamp=now,
             layout=resolved,
             in_battle=True,
             elixir=self.read_elixir(frame),
             hand=self._hand_reader.read(frame, resolved.cards),
-            troops=tuple(self.detect_troops(frame)),
+            troops=tuple(self.detect_troops(frame, now)),
             next_card=self._hand_reader.name_of(frame, next_slot) if next_slot else None,
         )
 
@@ -304,12 +314,11 @@ class StateExtractor:
         self._elixir_history.append(reading)
         return round(float(np.median(self._elixir_history)), 1)
 
-    def detect_troops(self, frame: np.ndarray) -> list[Detection]:
+    def detect_troops(self, frame: np.ndarray, now: float | None = None) -> list[Detection]:
         if self._detector is None:
             return []
         grid = self.resolve(frame).grid
-        return [
-            replace(detection, tile=grid.tile_at(*detection.box.center))
-            for detection in self._detector.detect(frame, grid)
-            if grid.contains(*detection.box.center)
-        ]
+        detections = [d for d in self._detector.detect(frame, grid) if grid.contains(*d.box.center)]
+        if self._tracker is not None:
+            detections = self._tracker.update(detections, self._clock() if now is None else now, grid)
+        return [replace(d, tile=grid.tile_at(*d.box.center)) for d in detections if grid.contains(*d.box.center)]

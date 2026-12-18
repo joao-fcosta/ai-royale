@@ -213,5 +213,14 @@
         27.5
       ]
     ]
+  },
+  "tracking": {
+    "min_hits": 2,
+    "max_missing_seconds": 0.6,
+    "gate_tiles": 1.5,
+    "max_speed_tiles": 4.0,
+    "position_smoothing": 0.6,
+    "velocity_smoothing": 0.5,
+    "velocity_window_seconds": 0.25
   }
 }

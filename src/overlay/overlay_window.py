@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QWidget
 from src.capture.window_capture import GameWindow
 from src.capture.window_capture import exclude_from_capture as hide_from_capture
 from src.decision.engine import Mode, Suggestion
-from src.vision.layout import PixelRect, ResolvedLayout
+from src.vision.layout import ArenaGrid, PixelRect, ResolvedLayout
 from src.vision.state_extractor import GameState, Side
 
 logger = logging.getLogger(__name__)
@@ -175,6 +175,17 @@ class OverlayWindow(QWidget):
             painter.drawRoundedRect(card, 8, 8)
             self._paint_label(painter, QPointF(card.center().x(), card.top()), "JOGAR", font, CARD_COLOR)
 
+    def _paint_velocity(
+        self, painter: QPainter, origin: QPointF, velocity: tuple[float, float], grid: ArenaGrid
+    ) -> None:
+        tip = origin + QPointF(velocity[0] * grid.tile_width, velocity[1] * grid.tile_height)
+        if (tip - origin).manhattanLength() < 3:
+            return
+        painter.setPen(QPen(TEXT_COLOR, 2))
+        painter.drawLine(origin, tip)
+        painter.setBrush(TEXT_COLOR)
+        painter.drawEllipse(tip, 2.5, 2.5)
+
     def _paint_debug(self, painter: QPainter, frame: OverlayFrame) -> None:
         layout = frame.state.layout
         grid = layout.grid
@@ -223,7 +234,10 @@ class OverlayWindow(QWidget):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             box = _qrect(troop.box)
             painter.drawRect(box)
-            painter.drawText(box.bottomLeft() + QPointF(0, small.pixelSize() + 2), f"{troop.label} {troop.tile}")
+            name = f"#{troop.track_id}" if troop.track_id is not None else troop.label
+            painter.drawText(box.bottomLeft() + QPointF(0, small.pixelSize() + 2), f"{name} {troop.tile}")
+            if troop.velocity is not None:
+                self._paint_velocity(painter, box.center(), troop.velocity, grid)
 
         battle = "batalha" if frame.state.in_battle else "fora de batalha"
         hud = f"{frame.fps:.0f} FPS  |  {battle}  |  F8 debug  F9 ocultar  F10 sair"

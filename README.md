@@ -78,6 +78,10 @@ O detector padrão (`--detector badge`) não precisa de treino. Toda tropa tem u
 
 Esse método não identifica *qual* tropa é, mas dá posição e time, que é o que o motor de decisão usa. Rótulos de vida das torres são ignorados pelas áreas das torres (`troops.excluded_tiles`). Todos os limiares ficam na seção `troops` do `rois.json`.
 
+### Rastreamento
+
+As detecções de cada frame são ligadas em **trilhas** (`vision/tracker.py`). Cada trilha tem um id estável, posição suavizada e velocidade em tiles/s, medida numa janela de 0.25 s para não ser afetada pelo tremor da detecção. Uma trilha só aparece depois de 2 detecções e sobrevive até 0.6 s na posição prevista quando o detector falha, o que elimina a piscada. A defesa usa essa velocidade para mirar onde o inimigo vai estar em `defense.lead_seconds`. No debug, cada tropa mostra `#id`, tile e uma seta de velocidade. Os parâmetros ficam na seção `tracking` do `rois.json`.
+
 ### Rumo ao YOLO
 
 Grave partidas e exporte um dataset com recortes da arena, já pré-rotulados pelo detector de selos:
@@ -105,6 +109,7 @@ src/
 ├── vision/state_extractor.py   batalha/elixir (cor HSV), mão (vazio/pagável/nome), detect_troops(frame)
 ├── vision/card_classifier.py   reconhece cartas por correlação com os templates de config/cards/
 ├── vision/badge_detector.py    tropas e time pelos selos de nível
+├── vision/tracker.py           trilhas entre frames: id, suavização, velocidade
 ├── tools/export_yolo.py        frames gravados → dataset YOLO pré-rotulado
 ├── vision/calibration.py       ferramenta interativa de calibração
 ├── decision/engine.py          regras: defender a ameaça mais próxima; com o elixir cheio, jogar na lane mais fraca

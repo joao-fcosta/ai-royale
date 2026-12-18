@@ -31,6 +31,7 @@ class DefenseRule:
     threat_row: int = 13
     y_offset: int = 3
     pull_to_center: int = 2
+    lead_seconds: float = 0.5
 
     @classmethod
     def from_dict(cls, data: dict) -> DefenseRule:
@@ -39,6 +40,7 @@ class DefenseRule:
             threat_row=int(data.get("threat_row", cls.threat_row)),
             y_offset=int(data.get("y_offset", cls.y_offset)),
             pull_to_center=int(data.get("pull_to_center", cls.pull_to_center)),
+            lead_seconds=float(data.get("lead_seconds", cls.lead_seconds)),
         )
 
 
@@ -127,20 +129,31 @@ class DecisionEngine:
         candidate = self._defend(state) or self._push(state)
         return self._stabilize(candidate, state)
 
+    def _anticipated_tile(self, troop: Detection) -> tuple[int, int]:
+        """Where a tracked troop will be after lead_seconds, so the defense lands in its path."""
+        tile_x, tile_y = troop.tile
+        if troop.velocity is None:
+            return troop.tile
+        lead = self._config.defense.lead_seconds
+        x = min(max(round(tile_x + troop.velocity[0] * lead), 0), self._cols - 1)
+        y = min(max(round(tile_y + troop.velocity[1] * lead), 0), self._rows - 1)
+        return x, y
+
     def _defend(self, state: GameState) -> Suggestion | None:
         rule = self._config.defense
         threats = [
-            troop
+            (self._anticipated_tile(troop), troop)
             for troop in state.troops
-            if troop.side is Side.ENEMY and troop.tile is not None and troop.tile[1] >= rule.threat_row
+            if troop.side is Side.ENEMY and troop.tile is not None
         ]
+        threats = [(tile, troop) for tile, troop in threats if tile[1] >= rule.threat_row]
         if not threats or state.elixir < self._threshold(Mode.DEFEND, rule.min_elixir):
             return None
-        threat = max(threats, key=lambda troop: troop.tile[1])
+        tile, threat = max(threats, key=lambda item: item[0][1])
         card = self._pick_card(state.hand, Mode.DEFEND)
         if card is None:
             return None
-        return Suggestion(card.index, self._defensive_tile(threat.tile), Mode.DEFEND, f"Defender {threat.label}")
+        return Suggestion(card.index, self._defensive_tile(tile), Mode.DEFEND, f"Defender {threat.label}")
 
     def _push(self, state: GameState) -> Suggestion | None:
         rule = self._config.push

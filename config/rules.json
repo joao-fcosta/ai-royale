@@ -24,7 +24,8 @@
     "min_elixir": 3.0,
     "threat_row": 13,
     "y_offset": 3,
-    "pull_to_center": 2
+    "pull_to_center": 2,
+    "lead_seconds": 0.5
   },
   "push": {
     "min_elixir": 9.0,

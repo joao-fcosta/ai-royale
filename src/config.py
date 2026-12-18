@@ -8,6 +8,7 @@ from src.capture.window_capture import CaptureConfig
 from src.vision.badge_detector import BadgeSettings
 from src.vision.layout import Layout
 from src.vision.state_extractor import CardSettings, ElixirSettings
+from src.vision.tracker import TrackerSettings
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ROIS_PATH = PROJECT_ROOT / "config" / "rois.json"
@@ -28,6 +29,7 @@ class VisionConfig:
     elixir: ElixirSettings
     cards: CardSettings
     troops: BadgeSettings
+    tracking: TrackerSettings
 
     @classmethod
     def load(cls, path: Path, title_patterns: tuple[str, ...] = ()) -> VisionConfig:
@@ -39,4 +41,5 @@ class VisionConfig:
             elixir=ElixirSettings.from_dict(data.get("elixir", {})),
             cards=CardSettings.from_dict(data.get("cards", {})),
             troops=BadgeSettings.from_dict(data.get("troops", {})),
+            tracking=TrackerSettings.from_dict(data.get("tracking", {})),
         )

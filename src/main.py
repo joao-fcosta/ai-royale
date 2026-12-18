@@ -28,6 +28,7 @@ from src.vision.state_extractor import (
     TroopDetector,
     YoloTroopDetector,
 )
+from src.vision.tracker import TroopTracker
 
 logger = logging.getLogger("cr_overlay")
 
@@ -180,6 +181,7 @@ def build_extractor(vision: VisionConfig, detector: TroopDetector | None) -> Sta
         detector=detector,
         smoothing_window=vision.elixir.smoothing_window,
         battle_exit_frames=20,
+        tracker=TroopTracker(vision.tracking),
     )
 
 
