@@ -8,6 +8,7 @@ from src.capture.window_capture import CaptureConfig
 from src.vision.badge_detector import BadgeSettings
 from src.vision.layout import Layout
 from src.vision.state_extractor import CardSettings, ElixirSettings
+from src.vision.towers import TowerSettings
 from src.vision.tracker import TrackerSettings
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -30,6 +31,7 @@ class VisionConfig:
     cards: CardSettings
     troops: BadgeSettings
     tracking: TrackerSettings
+    towers: TowerSettings
 
     @classmethod
     def load(cls, path: Path, title_patterns: tuple[str, ...] = ()) -> VisionConfig:
@@ -42,4 +44,5 @@ class VisionConfig:
             cards=CardSettings.from_dict(data.get("cards", {})),
             troops=BadgeSettings.from_dict(data.get("troops", {})),
             tracking=TrackerSettings.from_dict(data.get("tracking", {})),
+            towers=TowerSettings.from_dict(data.get("towers", {})),
         )

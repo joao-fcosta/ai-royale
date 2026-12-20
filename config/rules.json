@@ -27,12 +27,23 @@
     "push": ["win_condition", "tank"]
   },
   "excluded_roles": ["spell"],
+  "mode_excluded_roles": { "defend": ["win_condition"] },
   "card_push_positions": {
-    "goblin_barrel": { "left": [3, 6], "right": [14, 6] }
+    "goblin_barrel": { "left": [3, 6], "right": [14, 6], "king": [8, 3] },
+    "princess": { "left": [3, 17], "right": [14, 17] },
+    "goblin_gang": { "left": [3, 17], "right": [14, 17] },
+    "hero_knight": { "left": [3, 28], "right": [14, 28] }
+  },
+  "card_defense": {
+    "princess": { "row": 27 },
+    "goblin_gang": { "y_offset": 0 },
+    "ice_spirit": { "y_offset": 2 },
+    "hero_knight": { "y_offset": 2 },
+    "inferno_tower": { "y_offset": 3, "pull_to_center": 5 }
   },
   "defense": {
     "min_elixir": 3.0,
-    "threat_row": 13,
+    "threat_row": 15,
     "y_offset": 3,
     "pull_to_center": 2,
     "lead_seconds": 0.5

@@ -150,6 +150,10 @@ config/
 - **Defesa:** um inimigo em `tile_y >= threat_row` dispara a sugestão. A posição fica `y_offset` tiles atrás dele, puxada até `pull_to_center` tiles para o centro.
 - **Ataque:** com o elixir em `push.min_elixir` ou mais, sugere jogar em `positions.left` ou `positions.right`, na lane com menos inimigos.
 - **Escolha da carta:** uma carta pagável segundo `card_preference`. Quando o nome da carta for conhecido, `card_roles` e `role_priority` passam a valer.
+- **Posição de defesa por carta (`card_defense`):** `row` fixa uma linha (ex.: a Princesa sempre atrás das torres, na linha 27), `y_offset` define a distância atrás do inimigo (a Gangue de Goblins vai em cima dele) e `pull_to_center` define o quanto puxar a carta para o centro (a Torre Inferno puxa mais).
+- **Posição de ataque por carta (`card_push_positions`):** cartas com alvo no lado inimigo, como o Barril de Goblin, só miram torres que ainda estão de pé; com as duas caídas, usam a posição `king`.
+- **Exclusões por modo (`mode_excluded_roles`):** uma win condition nunca é sugerida para defender.
+- **Torres derrubadas:** cada torre de Princesa é monitorada pela cor do time. Ela é dada como destruída depois de ~2 s sem essa cor e não volta na mesma partida (seção `towers` do `rois.json`).
 - **Estabilidade:** a sugestão se mantém por `hold_seconds`, e o `hysteresis_elixir` evita que ela pisque quando o elixir fica oscilando perto do limiar.
 
 **Plugar o YOLO:** `YoloTroopDetector` roda o modelo no recorte da arena. Para definir o lado, o nome da classe precisa conter `enemy`, `red` ou `opponent` (inimigo), ou `ally`, `friendly` ou `blue` (aliado). Exemplo: `enemy_knight`. Para outro modelo, implemente o protocolo `TroopDetector.detect(frame, grid) -> list[Detection]`.

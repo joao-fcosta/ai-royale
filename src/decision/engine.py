@@ -9,7 +9,8 @@ from pathlib import Path
 
 from src.vision.state_extractor import Detection, GameState, HandCard, Side
 
-LANE_LABELS = {"left": "esquerda", "right": "direita"}
+LANE_LABELS = {"left": "esquerda", "right": "direita", "king": "torre do Rei"}
+LANES = ("left", "right")
 
 
 class Mode(StrEnum):
@@ -42,6 +43,22 @@ class DefenseRule:
             pull_to_center=int(data.get("pull_to_center", cls.pull_to_center)),
             lead_seconds=float(data.get("lead_seconds", cls.lead_seconds)),
         )
+
+
+@dataclass(frozen=True)
+class CardPlacement:
+    """Per-card defensive placement: a fixed row (ranged units kept safe) or an offset from the threat."""
+
+    row: int | None = None
+    y_offset: int | None = None
+    pull_to_center: int | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict) -> CardPlacement:
+        def optional(key: str) -> int | None:
+            return int(data[key]) if key in data else None
+
+        return cls(row=optional("row"), y_offset=optional("y_offset"), pull_to_center=optional("pull_to_center"))
 
 
 def _default_push_positions() -> dict[str, tuple[int, int]]:
@@ -80,8 +97,10 @@ class EngineConfig:
     card_roles: dict[str, str] = field(default_factory=dict)
     role_priority: dict[Mode, tuple[str, ...]] = field(default_factory=dict)
     excluded_roles: tuple[str, ...] = ("spell",)
+    mode_excluded_roles: dict[Mode, tuple[str, ...]] = field(default_factory=dict)
     card_push_positions: dict[str, dict[str, tuple[int, int]]] = field(default_factory=dict)
     card_costs: dict[str, int] = field(default_factory=dict)
+    card_defense: dict[str, CardPlacement] = field(default_factory=dict)
     hold_seconds: float = 1.0
     hysteresis_elixir: float = 0.5
 
@@ -94,6 +113,9 @@ class EngineConfig:
             card_roles={str(k).lower(): str(v) for k, v in data.get("card_roles", {}).items()},
             role_priority={Mode(mode): tuple(roles) for mode, roles in data.get("role_priority", {}).items()},
             excluded_roles=tuple(data.get("excluded_roles", cls.excluded_roles)),
+            mode_excluded_roles={
+                Mode(mode): tuple(roles) for mode, roles in data.get("mode_excluded_roles", {}).items()
+            },
             card_push_positions={
                 str(name).lower(): {lane: (int(x), int(y)) for lane, (x, y) in lanes.items()}
                 for name, lanes in data.get("card_push_positions", {}).items()
@@ -101,6 +123,10 @@ class EngineConfig:
             hold_seconds=float(data.get("hold_seconds", cls.hold_seconds)),
             hysteresis_elixir=float(data.get("hysteresis_elixir", cls.hysteresis_elixir)),
             card_costs={str(name).lower(): int(cost) for name, cost in data.get("card_costs", {}).items()},
+            card_defense={
+                str(name).lower(): CardPlacement.from_dict(placement)
+                for name, placement in data.get("card_defense", {}).items()
+            },
         )
 
     @classmethod
@@ -155,7 +181,7 @@ class DecisionEngine:
         card = self._pick_card(state.hand, Mode.DEFEND)
         if card is None:
             return None
-        return Suggestion(card.index, self._defensive_tile(tile), Mode.DEFEND, f"Defender {threat.label}")
+        return Suggestion(card.index, self._defensive_tile(tile, card), Mode.DEFEND, f"Defender {threat.label}")
 
     def _push(self, state: GameState) -> Suggestion | None:
         rule = self._config.push
@@ -164,25 +190,43 @@ class DecisionEngine:
         card = self._pick_card(state.hand, Mode.PUSH)
         if card is None:
             return None
-        lane = self._weaker_lane(state.troops)
         overrides = self._config.card_push_positions.get(card.name.lower(), {}) if card.name else {}
-        tile = overrides.get(lane, rule.positions[lane])
+        lane = self._push_lane(state, overrides)
+        if lane is None:
+            return None
+        tile = overrides.get(lane, rule.positions.get(lane))
         return Suggestion(card.index, tile, Mode.PUSH, f"Elixir cheio: {LANE_LABELS.get(lane, lane)}")
+
+    def _push_lane(self, state: GameState, overrides: dict[str, tuple[int, int]]) -> str | None:
+        """Cards aimed at a tower (an enemy-side push position) only go to lanes whose tower still stands, and
+        to the king tower once both are down; other cards follow the lane with fewer enemies."""
+        targets_tower = any(y < self._config.defense.threat_row for _, y in overrides.values())
+        if not targets_tower:
+            return self._weaker_lane(state.troops, LANES)
+        standing = tuple(lane for lane in LANES if state.towers.enemy_alive(lane))
+        if standing:
+            return self._weaker_lane(state.troops, standing)
+        return "king" if "king" in overrides else None
 
     def _threshold(self, mode: Mode, base: float) -> float:
         active = self._last is not None and self._last.mode is mode
         return base - self._config.hysteresis_elixir if active else base
 
-    def _defensive_tile(self, troop_tile: tuple[int, int]) -> tuple[int, int]:
+    def _defensive_tile(self, troop_tile: tuple[int, int], card: HandCard) -> tuple[int, int]:
         rule = self._config.defense
+        placement = self._config.card_defense.get(card.name.lower(), CardPlacement()) if card.name else CardPlacement()
+        pull = rule.pull_to_center if placement.pull_to_center is None else placement.pull_to_center
+        offset = rule.y_offset if placement.y_offset is None else placement.y_offset
         tile_x, tile_y = troop_tile
         center = (self._cols - 1) / 2
-        shift = max(-rule.pull_to_center, min(rule.pull_to_center, center - tile_x))
+        shift = max(-pull, min(pull, center - tile_x))
         x = min(max(round(tile_x + shift), 0), self._cols - 1)
-        y = min(max(tile_y + rule.y_offset, self._own_first_row), self._rows - 1)
-        return x, y
+        y = placement.row if placement.row is not None else tile_y + offset
+        return x, min(max(y, self._own_first_row), self._rows - 1)
 
-    def _weaker_lane(self, troops: Iterable[Detection]) -> str:
+    def _weaker_lane(self, troops: Iterable[Detection], lanes: tuple[str, ...]) -> str:
+        if len(lanes) == 1:
+            return lanes[0]
         enemy_x = [troop.tile[0] for troop in troops if troop.side is Side.ENEMY and troop.tile is not None]
         left = sum(1 for x in enemy_x if x < self._cols / 2)
         right = len(enemy_x) - left
@@ -201,7 +245,8 @@ class DecisionEngine:
         return role_rank, preference.index(card.index) if card.index in preference else len(preference)
 
     def _pick_card(self, hand: Iterable[HandCard], mode: Mode) -> HandCard | None:
-        candidates = [card for card in hand if card.affordable and self._role(card) not in self._config.excluded_roles]
+        excluded = self._config.excluded_roles + self._config.mode_excluded_roles.get(mode, ())
+        candidates = [card for card in hand if card.affordable and self._role(card) not in excluded]
         if not candidates:
             return None
         best = min(candidates, key=lambda card: self._rank(card, mode))

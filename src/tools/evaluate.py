@@ -54,6 +54,7 @@ class Play:
     elixir_before: float | None
     elixir_after: float | None
     under_threat: bool
+    threat_tile: tuple[int, int] | None = None
     suggestion: Suggestion | None = None
     suggested_card: str | None = None
     tile: tuple[int, int] | None = None
@@ -193,6 +194,8 @@ def analyze(frames: Sequence[Frame], config: EngineConfig, suggestion_window: fl
         if previous is not None and previous.state.elixir is not None and previous.state.elixir >= FULL_ELIXIR:
             full_seconds += frame.time - previous.time
         threat = any(row >= config.defense.threat_row for row in _enemy_rows(frame.state))
+        enemies = [t.tile for t in frame.state.troops if t.side is Side.ENEMY and t.tile is not None]
+        closest = max(enemies, key=lambda tile: tile[1]) if enemies else None
         for slot, card in detector.feed(frame.state):
             suggestion, suggested_card = _last_suggestion(frames, index, suggestion_window)
             after = [
@@ -206,6 +209,7 @@ def analyze(frames: Sequence[Frame], config: EngineConfig, suggestion_window: fl
                     elixir_before=previous.state.elixir if previous else None,
                     elixir_after=min(after) if after else None,
                     under_threat=threat,
+                    threat_tile=closest,
                     suggestion=suggestion,
                     suggested_card=suggested_card,
                 )
@@ -335,16 +339,27 @@ def format_report(name: str, report: Report) -> str:
     return "\n".join(lines)
 
 
+def split_battles(frames: list[Frame], max_gap: float = 5.0) -> list[list[Frame]]:
+    """A session folder can hold several battles; a long pause between frames starts a new one."""
+    battles: list[list[Frame]] = []
+    for frame in frames:
+        if not battles or frame.time - battles[-1][-1].time > max_gap:
+            battles.append([])
+        battles[-1].append(frame)
+    return [battle for battle in battles if len(battle) > 1]
+
+
 def write_csv(path: Path, rows: Iterable[tuple[str, Play]]) -> None:
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
-        writer.writerow(["sessao", "tempo", "carta", "elixir_antes", "elixir_depois", "sob_ameaca", "tile",
-                         "sugestao_modo", "sugestao_carta", "sugestao_tile", "erro_tiles"])  # fmt: skip
+        writer.writerow(["sessao", "tempo", "carta", "elixir_antes", "elixir_depois", "sob_ameaca",
+                         "inimigo_mais_perto", "tile", "sugestao_modo", "sugestao_carta", "sugestao_tile",
+                         "erro_tiles"])  # fmt: skip
         for session, p in rows:
             suggestion = p.suggestion
             writer.writerow([
-                session, f"{p.time:.2f}", p.card, p.elixir_before, p.elixir_after, p.under_threat, p.tile,
-                suggestion.mode.value if suggestion else "", p.suggested_card or "",
+                session, f"{p.time:.2f}", p.card, p.elixir_before, p.elixir_after, p.under_threat,
+                p.threat_tile, p.tile, suggestion.mode.value if suggestion else "", p.suggested_card or "",
                 suggestion.tile if suggestion else "", p.tile_error if p.tile_error is not None else "",
             ])  # fmt: skip
 
@@ -369,9 +384,11 @@ def main() -> int:
         if not frames:
             print(f"== {session.name}: nenhum frame em batalha ==")
             continue
-        report = analyze(frames, config)
-        print(format_report(session.name, report), end="\n\n")
-        rows += [(session.name, play) for play in report.plays]
+        for number, battle in enumerate(split_battles(frames), start=1):
+            name = f"{session.name}#{number}"
+            report = analyze(battle, config)
+            print(format_report(name, report), end="\n\n")
+            rows += [(name, play) for play in report.plays]
     if args.csv:
         write_csv(args.csv, rows)
         print(f"CSV salvo em {args.csv}")

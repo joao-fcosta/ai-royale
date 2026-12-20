@@ -64,9 +64,9 @@ def test_reset_forgets_tracks() -> None:
 
 
 def test_defense_leads_a_moving_troop() -> None:
-    """At row 12 the troop is not a threat yet, but in 0.5s at 4 tiles/s it will be on our side."""
-    moving = Detection("enemy_troop", 0.9, PixelRect(0, 0, 1, 1), Side.ENEMY, tile=(3, 12), velocity=(0.0, 4.0))
-    still = Detection("enemy_troop", 0.9, PixelRect(0, 0, 1, 1), Side.ENEMY, tile=(3, 12), velocity=(0.0, 0.0))
+    """At row 13 the troop is not a threat yet, but in 0.5s at 4 tiles/s it will be past the threat row."""
+    moving = Detection("enemy_troop", 0.9, PixelRect(0, 0, 1, 1), Side.ENEMY, tile=(3, 13), velocity=(0.0, 4.0))
+    still = Detection("enemy_troop", 0.9, PixelRect(0, 0, 1, 1), Side.ENEMY, tile=(3, 13), velocity=(0.0, 0.0))
     cards = tuple(HandCard(i, True, True, 100.0) for i in range(4))
 
     def decide(troop: Detection):
@@ -75,4 +75,4 @@ def test_defense_leads_a_moving_troop() -> None:
 
     assert decide(still) is None
     suggestion = decide(moving)
-    assert suggestion is not None and suggestion.mode is Mode.DEFEND and suggestion.tile == (5, 17)
+    assert suggestion is not None and suggestion.mode is Mode.DEFEND and suggestion.tile == (5, 18)
