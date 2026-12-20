@@ -76,6 +76,7 @@ class OpponentState:
     deck: tuple[str, ...] = ()
     hand: tuple[str | None, ...] = ()
     next_card: str | None = None
+    troops: tuple[tuple[int, str], ...] = ()
 
 
 @dataclass
@@ -279,4 +280,7 @@ class OpponentTracker:
         known_hand = [card for card in deck if card not in waiting][: self._settings.hand_size]
         hand = tuple(known_hand) + (None,) * (self._settings.hand_size - len(known_hand))
         next_card = waiting[-1] if len(waiting) == queue_size else None
-        return OpponentState(elixir=round(self._elixir, 1), plays=plays, deck=deck, hand=hand, next_card=next_card)
+        troops = tuple((track_id, t.troop) for track_id, t in self._tracks.items() if t.troop is not None)
+        return OpponentState(
+            elixir=round(self._elixir, 1), plays=plays, deck=deck, hand=hand, next_card=next_card, troops=troops
+        )

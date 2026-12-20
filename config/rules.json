@@ -34,6 +34,14 @@
     "goblin_gang": { "left": [3, 17], "right": [14, 17] },
     "hero_knight": { "left": [3, 28], "right": [14, 28] }
   },
+  "counters": {
+    "night_witch": ["hero_knight", "ice_spirit", "inferno_tower", "goblin_gang", "princess"],
+    "bats": ["princess", "ice_spirit", "goblin_gang"],
+    "wizard": ["goblin_gang", "ice_spirit", "inferno_tower", "rocket", "hero_knight"],
+    "firecracker": ["goblin_gang", "hero_knight", "hero_barbarian_barrel"],
+    "balloon": ["inferno_tower", "goblin_gang", "princess", "ice_spirit"],
+    "giant": ["inferno_tower", "goblin_gang", "hero_knight"]
+  },
   "card_defense": {
     "princess": { "row": 27 },
     "goblin_gang": { "y_offset": 0 },

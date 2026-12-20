@@ -35,6 +35,7 @@ class Detection:
     tile: tuple[int, int] | None = None
     track_id: int | None = None
     velocity: tuple[float, float] | None = None
+    troop: str | None = None
 
 
 @dataclass(frozen=True)
@@ -293,6 +294,9 @@ class StateExtractor:
         opponent = (
             self._opponent_tracker.update(frame, list(troops), resolved.grid, now) if self._opponent_tracker else None
         )
+        if opponent is not None and opponent.troops:
+            names = dict(opponent.troops)
+            troops = tuple(replace(t, troop=names.get(t.track_id, t.troop)) for t in troops)
         return GameState(
             timestamp=now,
             layout=resolved,

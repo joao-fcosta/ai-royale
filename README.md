@@ -188,6 +188,7 @@ config/
 - **Escolha da carta:** uma carta pagável segundo `card_preference`. Quando o nome da carta for conhecido, `card_roles` e `role_priority` passam a valer.
 - **Posição de defesa por carta (`card_defense`):** `row` fixa uma linha (ex.: a Princesa sempre atrás das torres, na linha 27), `y_offset` define a distância atrás do inimigo (a Gangue de Goblins vai em cima dele) e `pull_to_center` define o quanto puxar a carta para o centro (a Torre Inferno puxa mais).
 - **Posição de ataque por carta (`card_push_positions`):** cartas com alvo no lado inimigo, como o Barril de Goblin, só miram torres que ainda estão de pé; com as duas caídas, usam a posição `king`.
+- **Counters (`counters`):** para cada tropa inimiga identificada, as suas cartas que respondem a ela, em ordem de preferência. Na defesa, o motor sugere o primeiro counter pagável. Feitiços só entram por aqui, mirados em cima da ameaça. A tabela padrão segue o que você costuma jogar contra cada tropa, respeitando a regra de usar só cartas que atingem o ar contra tropas aéreas.
 - **Exclusões por modo (`mode_excluded_roles`):** uma win condition nunca é sugerida para defender.
 - **Torres derrubadas:** cada torre de Princesa é monitorada pela cor do time. Ela é dada como destruída depois de ~2 s sem essa cor e não volta na mesma partida (seção `towers` do `rois.json`).
 - **Estabilidade:** a sugestão se mantém por `hold_seconds`, e o `hysteresis_elixir` evita que ela pisque quando o elixir fica oscilando perto do limiar.

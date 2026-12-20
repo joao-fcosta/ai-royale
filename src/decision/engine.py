@@ -105,6 +105,7 @@ class EngineConfig:
     card_push_positions: dict[str, dict[str, tuple[int, int]]] = field(default_factory=dict)
     card_costs: dict[str, int] = field(default_factory=dict)
     card_defense: dict[str, CardPlacement] = field(default_factory=dict)
+    counters: dict[str, tuple[str, ...]] = field(default_factory=dict)
     hold_seconds: float = 1.0
     hysteresis_elixir: float = 0.5
 
@@ -127,6 +128,10 @@ class EngineConfig:
             hold_seconds=float(data.get("hold_seconds", cls.hold_seconds)),
             hysteresis_elixir=float(data.get("hysteresis_elixir", cls.hysteresis_elixir)),
             card_costs={str(name).lower(): int(cost) for name, cost in data.get("card_costs", {}).items()},
+            counters={
+                str(troop).lower(): tuple(str(card).lower() for card in cards)
+                for troop, cards in data.get("counters", {}).items()
+            },
             card_defense={
                 str(name).lower(): CardPlacement.from_dict(placement)
                 for name, placement in data.get("card_defense", {}).items()
@@ -182,10 +187,27 @@ class DecisionEngine:
         if not threats or state.elixir < self._threshold(Mode.DEFEND, rule.min_elixir):
             return None
         tile, threat = max(threats, key=lambda item: item[0][1])
+        counter = self._counter_card(state.hand, threat.troop)
+        if counter is not None:
+            target = tile if self._role(counter) in self._config.excluded_roles else self._defensive_tile(tile, counter)
+            return Suggestion(counter.index, target, Mode.DEFEND, f"Counter: {threat.troop}")
         card = self._pick_card(state.hand, Mode.DEFEND)
         if card is None:
             return None
-        return Suggestion(card.index, self._defensive_tile(tile, card), Mode.DEFEND, f"Defender {threat.label}")
+        name = threat.troop or threat.label
+        return Suggestion(card.index, self._defensive_tile(tile, card), Mode.DEFEND, f"Defender {name}")
+
+    def _counter_card(self, hand: Iterable[HandCard], troop: str | None) -> HandCard | None:
+        """First affordable card of the threat's counter list. Spells qualify here, aimed at the threat itself,
+        since an identified target is exactly what they were missing."""
+        options = self._config.counters.get(troop, ()) if troop else ()
+        available = {card.name.lower(): card for card in hand if card.affordable and card.name}
+        last = self._last
+        if last is not None and last.mode is Mode.DEFEND:
+            previous = next((c for c in available.values() if c.index == last.card_index), None)
+            if previous is not None and previous.name.lower() in options:
+                return previous
+        return next((available[name] for name in options if name in available), None)
 
     def _push(self, state: GameState) -> Suggestion | None:
         rule = self._config.push
