@@ -286,6 +286,8 @@ def run_overlay(args: argparse.Namespace, title_patterns: tuple[str, ...]) -> in
     worker.start()
     exit_code = app.exec()
     hotkeys.deleteLater()
+    if recorder is not None:
+        recorder.close()
     return exit_code
 
 
