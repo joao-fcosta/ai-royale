@@ -13,6 +13,7 @@ from src.capture.window_capture import GameWindow
 from src.capture.window_capture import exclude_from_capture as hide_from_capture
 from src.decision.engine import Mode, Suggestion
 from src.vision.layout import ArenaGrid, PixelRect, ResolvedLayout
+from src.vision.opponent import OpponentState
 from src.vision.state_extractor import GameState, Side
 
 logger = logging.getLogger(__name__)
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 ARENA_COLOR = QColor(255, 255, 255, 110)
 GRID_COLOR = QColor(255, 255, 255, 22)
 ELIXIR_COLOR = QColor(214, 64, 214)
+OPPONENT_COLOR = QColor(255, 90, 90)
 CARD_COLOR = QColor(255, 210, 60)
 PANEL_COLOR = QColor(10, 10, 20, 170)
 TEXT_COLOR = QColor(245, 245, 245)
@@ -115,6 +117,8 @@ class OverlayWindow(QWidget):
             if frame.suggestion is not None:
                 self._paint_suggestion(painter, layout, frame.suggestion)
             self._paint_elixir(painter, layout, frame.state.elixir)
+            if frame.state.opponent is not None:
+                self._paint_opponent(painter, layout, frame.state.opponent)
         finally:
             painter.end()
 
@@ -144,6 +148,19 @@ class OverlayWindow(QWidget):
         width = QFontMetricsF(font).horizontalAdvance(text)
         anchor = QPointF(layout.arena.x0 + width / 2 + 16, layout.arena.y0 + layout.height * 0.03)
         self._paint_label(painter, anchor, text, font, ELIXIR_COLOR)
+
+    def _paint_opponent(self, painter: QPainter, layout: ResolvedLayout, opponent: OpponentState) -> None:
+        font = self._font(layout, 0.8)
+        hand = ", ".join(card or "?" for card in opponent.hand) or "?"
+        lines = [f"Oponente ~{opponent.elixir:.1f} elixir", f"Mao: {hand}"]
+        if opponent.next_card:
+            lines.append(f"Proxima: {opponent.next_card}")
+        metrics = QFontMetricsF(font)
+        y = layout.arena.y0 + layout.height * 0.03
+        for line in lines:
+            width = metrics.horizontalAdvance(line)
+            self._paint_label(painter, QPointF(layout.arena.x1 - width / 2 - 16, y), line, font, OPPONENT_COLOR)
+            y += metrics.height() * 1.5
 
     def _paint_suggestion(self, painter: QPainter, layout: ResolvedLayout, suggestion: Suggestion) -> None:
         color = MODE_COLORS[suggestion.mode]

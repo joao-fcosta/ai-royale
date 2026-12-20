@@ -16,6 +16,7 @@ from src.vision.layout import ArenaGrid, Layout, PixelRect, ResolvedLayout
 from src.vision.towers import TowerMonitor, TowerState
 
 if TYPE_CHECKING:
+    from src.vision.opponent import OpponentState, OpponentTracker
     from src.vision.tracker import TroopTracker
 
 
@@ -55,6 +56,7 @@ class GameState:
     troops: tuple[Detection, ...]
     next_card: str | None = None
     towers: TowerState = TowerState()
+    opponent: OpponentState | None = None
 
 
 @dataclass(frozen=True)
@@ -257,6 +259,7 @@ class StateExtractor:
         battle_exit_frames: int = 20,
         tracker: TroopTracker | None = None,
         tower_monitor: TowerMonitor | None = None,
+        opponent_tracker: OpponentTracker | None = None,
     ) -> None:
         self._layout = layout
         self._elixir_reader = elixir_reader
@@ -264,6 +267,7 @@ class StateExtractor:
         self._detector = detector
         self._tracker = tracker
         self._tower_monitor = tower_monitor
+        self._opponent_tracker = opponent_tracker
         self._clock = clock
         self._elixir_history: deque[float] = deque(maxlen=max(1, smoothing_window))
         self._resolved: ResolvedLayout | None = None
@@ -281,17 +285,24 @@ class StateExtractor:
                 self._tracker.reset()
             if self._tower_monitor is not None:
                 self._tower_monitor.reset()
+            if self._opponent_tracker is not None:
+                self._opponent_tracker.reset()
             return GameState(timestamp=now, layout=resolved, in_battle=False, elixir=None, hand=(), troops=())
         next_slot = resolved.next_card
+        troops = tuple(self.detect_troops(frame, now))
+        opponent = (
+            self._opponent_tracker.update(frame, list(troops), resolved.grid, now) if self._opponent_tracker else None
+        )
         return GameState(
             timestamp=now,
             layout=resolved,
             in_battle=True,
             elixir=self.read_elixir(frame),
             hand=self._hand_reader.read(frame, resolved.cards),
-            troops=tuple(self.detect_troops(frame, now)),
+            troops=troops,
             next_card=self._hand_reader.name_of(frame, next_slot) if next_slot else None,
             towers=self._tower_monitor.update(frame, resolved.grid, now) if self._tower_monitor else TowerState(),
+            opponent=opponent,
         )
 
     def in_battle(self, frame: np.ndarray) -> bool:

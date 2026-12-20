@@ -41,6 +41,25 @@
     "hero_knight": { "y_offset": 2 },
     "inferno_tower": { "y_offset": 3, "pull_to_center": 5 }
   },
+  "opponent": {
+    "start_elixir": 5.0,
+    "regen_seconds": 2.8,
+    "double_elixir_after": 120.0,
+    "spawns": { "night_witch": ["bats"] },
+    "troop_cards": {},
+    "card_costs": {
+      "archers": 3, "baby_dragon": 4, "balloon": 5, "bandit": 3, "barbarians": 5, "bats": 2,
+      "battle_ram": 4, "bomber": 2, "bowler": 5, "cannon": 3, "dark_prince": 4, "dart_goblin": 3,
+      "electro_wizard": 4, "executioner": 5, "fire_spirit": 1, "firecracker": 3, "giant": 5, "giant_skeleton": 6,
+      "goblin_barrel": 3, "goblin_gang": 3, "goblins": 2, "golem": 8, "hog_rider": 4, "hunter": 4,
+      "ice_golem": 2, "ice_spirit": 1, "ice_wizard": 3, "inferno_dragon": 4, "inferno_tower": 5, "knight": 3,
+      "lava_hound": 7, "lumberjack": 4, "magic_archer": 4, "mega_knight": 7, "mega_minion": 3, "miner": 3,
+      "mini_pekka": 4, "minion_horde": 5, "minions": 3, "musketeer": 4, "night_witch": 4, "pekka": 7,
+      "prince": 5, "princess": 3, "royal_ghost": 3, "royal_giant": 6, "skeleton_army": 3, "skeletons": 1,
+      "sparky": 6, "spear_goblins": 2, "tesla": 4, "tombstone": 3, "valkyrie": 4, "witch": 5,
+      "wizard": 5
+    }
+  },
   "defense": {
     "min_elixir": 3.0,
     "threat_row": 15,
@@ -50,6 +69,8 @@
   },
   "push": {
     "min_elixir": 9.0,
+    "punish_min_elixir": 6.0,
+    "opponent_low_elixir": 2.5,
     "default_lane": "right",
     "positions": { "left": [3, 30], "right": [14, 30] }
   }

@@ -13,13 +13,22 @@ from PySide6.QtWidgets import QApplication
 
 from src.capture.recorder import FrameRecorder
 from src.capture.window_capture import CaptureConfig, WindowCapture, enable_dpi_awareness
-from src.config import CAPTURES_DIR, CARDS_DIR, DEFAULT_ROIS_PATH, DEFAULT_RULES_PATH, VisionConfig
+from src.config import (
+    CAPTURES_DIR,
+    CARDS_DIR,
+    DEFAULT_ROIS_PATH,
+    DEFAULT_RULES_PATH,
+    TROOPS_DIR,
+    VisionConfig,
+    load_json,
+)
 from src.decision.engine import DecisionEngine, EngineConfig
 from src.overlay.hotkeys import VK_F8, VK_F9, VK_F10, GlobalHotkeys
 from src.overlay.overlay_window import OverlayFrame, OverlayWindow
 from src.vision.badge_detector import BadgeTroopDetector
 from src.vision.calibration import CalibrationSession, ImageFrameSource, WindowFrameSource
 from src.vision.card_classifier import CardClassifier, CardCollector
+from src.vision.opponent import OpponentSettings, OpponentTracker
 from src.vision.state_extractor import (
     ElixirReader,
     HandReader,
@@ -30,6 +39,7 @@ from src.vision.state_extractor import (
 )
 from src.vision.towers import TowerMonitor
 from src.vision.tracker import TroopTracker
+from src.vision.troop_classifier import TroopClassifier
 
 logger = logging.getLogger("cr_overlay")
 
@@ -174,7 +184,19 @@ def load_card_classifier() -> CardClassifier:
     return classifier
 
 
-def build_extractor(vision: VisionConfig, detector: TroopDetector | None, **overrides) -> StateExtractor:
+def load_opponent_tracker(rules_path: Path) -> OpponentTracker:
+    settings = OpponentSettings.from_dict(load_json(rules_path).get("opponent", {}))
+    classifier = TroopClassifier.load(TROOPS_DIR)
+    if len(classifier):
+        logger.info("%d tropas inimigas conhecidas: %s", len(classifier.troops), ", ".join(classifier.troops))
+    else:
+        logger.info("Biblioteca de tropas vazia em %s; rode src.tools.troop_library collect", TROOPS_DIR)
+    return OpponentTracker(settings, classifier)
+
+
+def build_extractor(
+    vision: VisionConfig, detector: TroopDetector | None, rules_path: Path = DEFAULT_RULES_PATH, **overrides
+) -> StateExtractor:
     options = {
         "layout": vision.layout,
         "elixir_reader": ElixirReader(vision.elixir),
@@ -184,6 +206,7 @@ def build_extractor(vision: VisionConfig, detector: TroopDetector | None, **over
         "battle_exit_frames": 20,
         "tracker": TroopTracker(vision.tracking),
         "tower_monitor": TowerMonitor(vision.towers),
+        "opponent_tracker": load_opponent_tracker(rules_path),
     }
     return StateExtractor(**(options | overrides))
 
@@ -238,7 +261,7 @@ def run_learn_cards(args: argparse.Namespace, title_patterns: tuple[str, ...]) -
 def run_overlay(args: argparse.Namespace, title_patterns: tuple[str, ...]) -> int:
     vision = VisionConfig.load(args.rois, title_patterns)
     engine = DecisionEngine(EngineConfig.load(args.rules), vision.layout.grid_cols, vision.layout.grid_rows)
-    extractor = build_extractor(vision, build_detector(args, vision))
+    extractor = build_extractor(vision, build_detector(args, vision), args.rules)
 
     os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"
     app = QApplication(sys.argv)

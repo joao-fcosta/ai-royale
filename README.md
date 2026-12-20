@@ -99,6 +99,38 @@ yolo detect train data=datasets\cr_troops\data.yaml model=yolo11n.pt imgsz=640 e
 python -m src.main --detector yolo --weights runs\detect\train\weights\best.pt
 ```
 
+## Oponente: tropas, elixir e mão
+
+O overlay mostra, no canto superior direito, o **elixir estimado do oponente**, a **mão prevista** e a **próxima carta** dele. Com o oponente sem elixir (`push.opponent_low_elixir`), o motor sugere punir com um ataque a partir de `push.punish_min_elixir`.
+
+Como funciona (`vision/opponent.py`):
+
+1. Cada tropa inimiga rastreada é identificada por votação na **biblioteca de tropas** (`config/troops/`, uma pasta por tropa).
+2. Tropas que surgem juntas no lado do oponente formam **uma jogada**, decidida ~1 s depois. Ficam de fora:
+   - **invocações**, como os morcegos em volta da Bruxa Sombria (`opponent.spawns`);
+   - **reaparições** da mesma tropa depois que o rastreador a perdeu;
+   - tropas vistas pela primeira vez no seu lado do rio.
+3. **Elixir:** começa em 5, regenera 1 a cada 2.8 s (o dobro depois de 2 min) e desconta `opponent.card_costs` de cada jogada.
+4. **Mão:** as 4 últimas cartas jogadas estão na fila do ciclo; o resto do deck conhecido está na mão.
+
+Limitações:
+- **Feitiços:** os do oponente não têm selo de nível e não são vistos, então o elixir estimado fica alto depois de um feitiço.
+- **Início da partida:** com o overlay ligado no meio da partida, o elixir inicial e o início do elixir duplo ficam errados.
+
+### Ensinar tropas novas
+
+```powershell
+python -m src.main --record --record-interval 0.2      # grave partidas (mais FPS = identificação mais rápida)
+python -m src.tools.troop_library collect captures\session_XXXX
+```
+
+As tropas ainda desconhecidas são agrupadas em `config/troops/_novos/grupo_NN/`, cada grupo com um `_preview.jpg`. Para cada grupo:
+- renomeie a pasta com o nome da tropa (o mesmo usado em `card_costs`, ex.: `hog_rider`) e mova-a para `config/troops/`;
+- junte grupos da mesma tropa numa pasta só;
+- apague grupos de lixo (explosões, texto).
+
+`python -m src.tools.troop_library check` mede a precisão, classificando cada partida só com exemplos das outras.
+
 ## 5. Avaliar o motor com partidas gravadas
 
 ```powershell
@@ -132,6 +164,10 @@ src/
 ├── tools/export_yolo.py        frames gravados → dataset YOLO pré-rotulado
 ├── tools/evaluate.py           replay de partidas: motor × suas jogadas
 ├── vision/deploy_markers.py    gota de custo de elixir no ponto de deploy
+├── vision/troop_classifier.py  identifica tropas inimigas pela biblioteca config/troops/
+├── vision/opponent.py          jogadas, elixir e mão prevista do oponente
+├── vision/towers.py            torres de Princesa derrubadas
+├── tools/troop_library.py      agrupa tropas novas para nomear e mede a precisão
 ├── vision/calibration.py       ferramenta interativa de calibração
 ├── decision/engine.py          regras: defender a ameaça mais próxima; com o elixir cheio, jogar na lane mais fraca
 ├── overlay/overlay_window.py   janela PySide6 transparente, sempre no topo e que deixa os cliques passarem

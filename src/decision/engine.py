@@ -68,6 +68,8 @@ def _default_push_positions() -> dict[str, tuple[int, int]]:
 @dataclass(frozen=True)
 class PushRule:
     min_elixir: float = 9.0
+    punish_min_elixir: float = 6.0
+    opponent_low_elixir: float = 2.5
     default_lane: str = "right"
     positions: dict[str, tuple[int, int]] = field(default_factory=_default_push_positions)
 
@@ -76,6 +78,8 @@ class PushRule:
         positions = data.get("positions")
         rule = cls(
             min_elixir=float(data.get("min_elixir", cls.min_elixir)),
+            punish_min_elixir=float(data.get("punish_min_elixir", cls.punish_min_elixir)),
+            opponent_low_elixir=float(data.get("opponent_low_elixir", cls.opponent_low_elixir)),
             default_lane=str(data.get("default_lane", cls.default_lane)),
             positions=(
                 {lane: (int(x), int(y)) for lane, (x, y) in positions.items()}
@@ -185,7 +189,9 @@ class DecisionEngine:
 
     def _push(self, state: GameState) -> Suggestion | None:
         rule = self._config.push
-        if state.elixir < self._threshold(Mode.PUSH, rule.min_elixir):
+        opponent = state.opponent
+        punish = opponent is not None and opponent.elixir <= rule.opponent_low_elixir
+        if state.elixir < self._threshold(Mode.PUSH, rule.punish_min_elixir if punish else rule.min_elixir):
             return None
         card = self._pick_card(state.hand, Mode.PUSH)
         if card is None:
@@ -195,7 +201,8 @@ class DecisionEngine:
         if lane is None:
             return None
         tile = overrides.get(lane, rule.positions.get(lane))
-        return Suggestion(card.index, tile, Mode.PUSH, f"Elixir cheio: {LANE_LABELS.get(lane, lane)}")
+        reason = "Oponente sem elixir" if punish else "Elixir cheio"
+        return Suggestion(card.index, tile, Mode.PUSH, f"{reason}: {LANE_LABELS.get(lane, lane)}")
 
     def _push_lane(self, state: GameState, overrides: dict[str, tuple[int, int]]) -> str | None:
         """Cards aimed at a tower (an enemy-side push position) only go to lanes whose tower still stands, and

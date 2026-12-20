@@ -16,6 +16,7 @@ DEFAULT_ROIS_PATH = PROJECT_ROOT / "config" / "rois.json"
 DEFAULT_RULES_PATH = PROJECT_ROOT / "config" / "rules.json"
 CAPTURES_DIR = PROJECT_ROOT / "captures"
 CARDS_DIR = PROJECT_ROOT / "config" / "cards"
+TROOPS_DIR = PROJECT_ROOT / "config" / "troops"
 
 
 def load_json(path: Path) -> dict:

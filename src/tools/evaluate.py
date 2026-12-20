@@ -27,7 +27,7 @@ from src.decision.engine import DecisionEngine, EngineConfig, Mode, Suggestion
 from src.main import build_extractor
 from src.vision.badge_detector import BadgeTroopDetector
 from src.vision.deploy_markers import find_deploy_markers
-from src.vision.state_extractor import GameState, Side
+from src.vision.state_extractor import GameState, Side, StateExtractor
 
 logger = logging.getLogger("evaluate")
 
@@ -237,24 +237,38 @@ def _timestamps(session: Path, frames: list[Path], interval: float) -> list[floa
     return [index * interval for index in range(len(frames))]
 
 
-def replay(session: Path, vision: VisionConfig, config: EngineConfig, interval: float) -> list[Frame]:
+def replay(
+    session: Path,
+    vision: VisionConfig,
+    config: EngineConfig,
+    interval: float,
+    rules_path: Path = DEFAULT_RULES_PATH,
+    max_gap: float = 5.0,
+) -> list[Frame]:
     paths = sorted(session.glob("frame_*.png"))
     times = _timestamps(session, paths, interval)
     now = [0.0]
-    extractor = build_extractor(
-        vision,
-        BadgeTroopDetector(vision.troops),
-        clock=lambda: now[0],
-        battle_debounce_frames=1,
-        smoothing_window=1,
-    )
-    engine = DecisionEngine(config, vision.layout.grid_cols, vision.layout.grid_rows)
+
+    def fresh_pipeline() -> tuple[StateExtractor, DecisionEngine]:
+        extractor = build_extractor(
+            vision,
+            BadgeTroopDetector(vision.troops),
+            rules_path,
+            clock=lambda: now[0],
+            battle_debounce_frames=1,
+            smoothing_window=1,
+        )
+        return extractor, DecisionEngine(config, vision.layout.grid_cols, vision.layout.grid_rows)
+
+    extractor, engine = fresh_pipeline()
     frames = []
     for path, moment in zip(paths, times, strict=True):
         image = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
         if image is None:
             logger.warning("Ignorando imagem ilegivel: %s", path)
             continue
+        if moment - now[0] > max_gap:
+            extractor, engine = fresh_pipeline()
         now[0] = moment
         state = extractor.extract(image)
         if state.in_battle:
@@ -339,6 +353,31 @@ def format_report(name: str, report: Report) -> str:
     return "\n".join(lines)
 
 
+def format_opponent(frames: Sequence[Frame]) -> str:
+    final = next((f.state.opponent for f in reversed(frames) if f.state.opponent is not None), None)
+    if final is None:
+        return "Oponente: sem dados"
+    start = frames[0].time
+    elixir_at: dict[float, float] = {}
+    for frame in frames:
+        opponent = frame.state.opponent
+        if opponent is not None:
+            for play in opponent.plays:
+                elixir_at.setdefault(play.time, opponent.elixir)
+    identified = sum(play.card is not None for play in final.plays)
+    lines = [
+        f"Oponente: {len(final.plays)} jogadas ({identified} identificadas)"
+        f" | deck visto: {', '.join(final.deck) or '-'}",
+        f"  mao prevista no fim: {', '.join(card or '?' for card in final.hand)} | proxima: {final.next_card or '?'}",
+    ]
+    for play in final.plays:
+        lines.append(
+            f"  {play.time - start:6.1f}s {play.card or '?':16s} tile={play.tile!s:9s} "
+            f"custo={play.cost:.0f}  elixir dele ~{elixir_at.get(play.time, final.elixir):.1f}"
+        )
+    return "\n".join(lines)
+
+
 def split_battles(frames: list[Frame], max_gap: float = 5.0) -> list[list[Frame]]:
     """A session folder can hold several battles; a long pause between frames starts a new one."""
     battles: list[list[Frame]] = []
@@ -380,14 +419,15 @@ def main() -> int:
     for session in args.sessions:
         if not session.is_dir():
             parser.error(f"pasta inexistente: {session}")
-        frames = replay(session, vision, config, args.interval)
+        frames = replay(session, vision, config, args.interval, args.rules)
         if not frames:
             print(f"== {session.name}: nenhum frame em batalha ==")
             continue
         for number, battle in enumerate(split_battles(frames), start=1):
             name = f"{session.name}#{number}"
             report = analyze(battle, config)
-            print(format_report(name, report), end="\n\n")
+            print(format_report(name, report))
+            print(format_opponent(battle), end="\n\n")
             rows += [(name, play) for play in report.plays]
     if args.csv:
         write_csv(args.csv, rows)
